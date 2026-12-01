@@ -1,8 +1,8 @@
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED_QUERY_PARAMS = new Set(['doctorId', 'date']);
 const SHIFT_HOURS = {
-  pagi: { startTime: '09:00', endTime: '10:00' },
-  siang: { startTime: '13:00', endTime: '14:00' },
+  pagi: { startTime: '08:00', endTime: '13:00' },
+  siang: { startTime: '14:00', endTime: '19:00' },
 };
 
 function createError(message, status = 400) {
@@ -48,8 +48,23 @@ function validateQuery(query, { requireDoctorAndDate = false } = {}) {
   if (query.date !== undefined && !isValidDate(query.date)) throw createError('Tanggal tidak valid.');
 }
 
-function createScheduleService(repository, doctors) {
+function createScheduleService(repository, doctors, weeklyAssignments = { findAll: async () => [] }) {
   return {
+    async weekly(query = {}) {
+      if (Object.keys(query).some((key) => key !== 'doctorId')) throw createError('Parameter query tidak dikenal.');
+      if (query.doctorId !== undefined && (typeof query.doctorId !== 'string' || !query.doctorId.trim())) throw createError('Parameter doctorId harus berupa teks yang tidak kosong.');
+      const doctorRecords = await doctors.findAll();
+      const activeDoctorIds = new Set(doctorRecords.filter((doctor) => doctor.isActive && doctor.branchId === 'gunung-anyar').map((doctor) => doctor.id));
+      const assignments = await weeklyAssignments.findAll();
+      const doctorById = new Map(doctorRecords.map((doctor) => [doctor.id, doctor]));
+      return assignments
+        .filter((assignment) => activeDoctorIds.has(assignment.doctorId)
+          && (!query.doctorId || assignment.doctorId === query.doctorId))
+        .map((assignment) => ({ ...assignment, doctorName: doctorById.get(assignment.doctorId).name }))
+        .sort((a, b) => a.weekday - b.weekday
+          || (a.shift === b.shift ? 0 : a.shift === 'pagi' ? -1 : 1)
+          || a.doctorName.localeCompare(b.doctorName, 'id'));
+    },
     async list(query = {}) {
       validateQuery(query);
       const schedules = await repository.findAll();
@@ -62,6 +77,30 @@ function createScheduleService(repository, doctors) {
       const schedule = await repository.findById(id);
       if (!schedule) throw createError('Data tidak ditemukan.', 404);
       return schedule;
+    },
+    async update(id, payload) {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw createError('Data perubahan jadwal tidak valid.');
+      }
+      const existing = await repository.findById(id);
+      if (!existing) throw createError('Jadwal tidak ditemukan.', 404);
+      if (existing.bookedCount > 0) throw createError('Jadwal yang sudah memiliki reservasi tidak dapat diubah.', 409);
+
+      const { doctorId, date, shift } = payload;
+      if (typeof doctorId !== 'string' || !doctorId.trim()) throw createError('Pilih dokter terlebih dahulu.');
+      if (typeof date !== 'string' || !isValidDate(date)) throw createError('Tanggal jadwal tidak valid.');
+      if (!Object.hasOwn(SHIFT_HOURS, shift)) throw createError('Shift harus Pagi atau Siang.');
+      const firstDate = clinicToday();
+      const lastDate = addCalendarDays(firstDate, 13);
+      if (date < firstDate || date > lastDate) throw createError(`Tanggal jadwal harus antara ${firstDate} dan ${lastDate}.`);
+
+      const doctor = await doctors.findById(doctorId.trim());
+      if (!doctor || !doctor.isActive) throw createError('Dokter tidak ditemukan atau tidak aktif.', 404);
+      const existingSchedules = await repository.findAll();
+      if (existingSchedules.some((schedule) => schedule.id !== id && schedule.doctorId === doctor.id && schedule.date === date && schedule.shift === shift)) {
+        throw createError('Jadwal dokter untuk tanggal dan shift tersebut sudah tersedia.', 409);
+      }
+      return repository.update(id, { doctorId: doctor.id, date, shift, ...SHIFT_HOURS[shift] });
     },
     async create(payload) {
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {

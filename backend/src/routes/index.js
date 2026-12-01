@@ -7,6 +7,7 @@ const reservationRoutes = require('./reservationRoutes');
 const queueRoutes = require('./queueRoutes');
 const { createHealthController } = require('../controllers/healthController');
 const { resourceServices } = require('../services');
+const createReadOnlyResourceRouter = require('./readOnlyResourceRouter');
 
 const router = express.Router();
 const healthController = createHealthController();
@@ -14,8 +15,8 @@ const healthController = createHealthController();
 router.get('/health', healthController.getHealth);
 router.use('/auth', authRoutes);
 router.use('/reservations', reservationRoutes);
-router.use('/services', createResourceRouter(resourceServices.services));
-router.use('/doctors', createResourceRouter(resourceServices.doctors));
+router.use('/services', createReadOnlyResourceRouter(resourceServices.services));
+router.use('/doctors', createReadOnlyResourceRouter(resourceServices.doctors));
 router.use('/schedules', scheduleRoutes);
 router.use('/queues', queueRoutes);
 router.use('/patients', patientRoutes);

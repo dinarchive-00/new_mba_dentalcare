@@ -119,6 +119,17 @@ exports.up = (pgm) => {
 
 exports.down = (pgm) => {
   pgm.sql(`
+    DO $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM patients)
+        OR EXISTS (SELECT 1 FROM reservations)
+        OR EXISTS (SELECT 1 FROM queues)
+        OR EXISTS (SELECT 1 FROM schedules WHERE id NOT IN (
+          'schedule-demo-001', 'schedule-demo-002', 'schedule-demo-003', 'schedule-demo-004'
+        )) THEN
+        RAISE EXCEPTION 'Refusing core schema rollback because operational patient, reservation, queue, or schedule data exists.';
+      END IF;
+    END $$;
     DROP TABLE queues;
     DROP TABLE reservations;
     DROP TABLE schedules;

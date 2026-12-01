@@ -3,6 +3,7 @@ const { once } = require('node:events');
 const test = require('node:test');
 const createQueueService = require('../src/services/queueService');
 const app = require('../src/app');
+const { resourceRepositories } = require('../src/repositories');
 
 function createFixture() {
   const queues = [
@@ -46,17 +47,23 @@ function createFixture() {
   return { service, queues, reservations };
 }
 
-test('current queue returns only active queue numbers for the requested doctor and date', () => {
+test('current queue returns only active queue numbers for the requested doctor and date', async () => {
   const { service } = createFixture();
-  assert.deepEqual(service.current({ doctorId: 'doctor-1', date: '2030-01-10' }), ['001']);
+  assert.deepEqual(
+    await service.current({ doctorId: 'doctor-1', date: '2030-01-10' }),
+    ['001']
+  );
 });
 
-test('current queue returns an empty list when no queue is being served', () => {
+test('current queue returns an empty list when no queue is being served', async () => {
   const { service } = createFixture();
-  assert.deepEqual(service.current({ doctorId: 'doctor-1', date: '2030-01-12' }), []);
+  assert.deepEqual(
+    await service.current({ doctorId: 'doctor-1', date: '2030-01-12' }),
+    []
+  );
 });
 
-test('frontline status updates move the active number without changing official queue numbers', () => {
+test('frontline status updates move the active number without changing official queue numbers', async () => {
   const { service, queues, reservations } = createFixture();
   const firstNumber = queues[0].queueNumber;
   const nextNumber = queues[1].queueNumber;
@@ -68,18 +75,32 @@ test('frontline status updates move the active number without changing official 
   assert.equal(firstReservation.status, 'completed');
   assert.equal(queues[1].status, 'called');
   assert.equal(nextReservation.status, 'called');
-  assert.deepEqual(service.current({ doctorId: 'doctor-1', date: '2030-01-10' }), []);
+
+  assert.deepEqual(
+    await service.current({ doctorId: 'doctor-1', date: '2030-01-10' }),
+    []
+  );
 
   service.updateStatus('queue-a002', 'in_progress');
 
-  assert.deepEqual(service.current({ doctorId: 'doctor-1', date: '2030-01-10' }), ['002']);
-  assert.deepEqual(service.current({ doctorId: 'doctor-2', date: '2030-01-10' }), ['001']);
-  assert.deepEqual(service.current({ doctorId: 'doctor-1', date: '2030-01-11' }), ['001']);
+  assert.deepEqual(
+    await service.current({ doctorId: 'doctor-1', date: '2030-01-10' }),
+    ['002']
+  );
+  assert.deepEqual(
+    await service.current({ doctorId: 'doctor-2', date: '2030-01-10' }),
+    ['001']
+  );
+  assert.deepEqual(
+    await service.current({ doctorId: 'doctor-1', date: '2030-01-11' }),
+    ['001']
+  );
+
   assert.equal(queues[0].queueNumber, firstNumber);
   assert.equal(queues[1].queueNumber, nextNumber);
 });
 
-test('marking a waiting patient present persists status, syncs reservation, and preserves queue number', () => {
+test('marking a waiting patient present persists status, syncs reservation, and preserves queue number', async () => {
   const { service, queues, reservations } = createFixture();
   const queue = queues.find((item) => item.id === 'queue-a004');
   const reservation = reservations.find((item) => item.id === queue.reservationId);
@@ -89,44 +110,122 @@ test('marking a waiting patient present persists status, syncs reservation, and 
 
   assert.equal(queue.status, 'present');
   assert.equal(reservation.status, 'present');
-  assert.equal(service.list({ status: 'present' }).find((item) => item.queueId === queue.id).status, 'present');
+
+  const listedQueues = await service.list({ status: 'present' });
+  assert.equal(
+    listedQueues.find((item) => item.queueId === queue.id).status,
+    'present'
+  );
+
   assert.equal(queue.queueNumber, officialNumber);
-  assert.deepEqual(service.current({ doctorId: 'doctor-2', date: '2030-01-12' }), []);
-  assert.throws(() => service.updateStatus('queue-a002', 'present'), { status: 400 });
+
+  assert.deepEqual(
+    await service.current({ doctorId: 'doctor-2', date: '2030-01-12' }),
+    []
+  );
+
+  assert.throws(
+    () => service.updateStatus('queue-a002', 'present'),
+    { status: 400 }
+  );
 });
 
-test('current queue validates doctor, date, and required query parameters', () => {
-  const { service } = createFixture();
-  assert.throws(() => service.current({ date: '2030-01-10' }), { status: 400 });
-  assert.throws(() => service.current({ doctorId: 'doctor-1', date: '2030-02-30' }), { status: 400 });
-  assert.throws(() => service.current({ doctorId: 'unknown', date: '2030-01-10' }), { status: 404 });
+test('queue status follows the clinic workflow and rejects skipping directly to completed', () => {
+  const { service, queues, reservations } = createFixture();
+  assert.throws(() => service.updateStatus('queue-a004', 'completed'), {
+    status: 400,
+    message: 'Transisi status waiting ke completed tidak diizinkan.',
+  });
+  assert.equal(queues.find((queue) => queue.id === 'queue-a004').status, 'waiting');
+
+  service.updateStatus('queue-a004', 'present');
+  service.updateStatus('queue-a004', 'in_progress');
+  service.updateStatus('queue-a004', 'completed');
+  assert.equal(queues.find((queue) => queue.id === 'queue-a004').status, 'completed');
+  assert.equal(reservations.find((reservation) => reservation.id === 'reservation-a004').status, 'completed');
+});
+test('frontline can mark an active queue late and syncs the reservation status', () => {
+  const { service, queues, reservations } = createFixture();
+  const updated = service.updateStatus('queue-a004', 'late');
+  assert.equal(updated.status, 'late');
+  assert.equal(queues.find((queue) => queue.id === 'queue-a004').status, 'late');
+  assert.equal(reservations.find((reservation) => reservation.id === 'reservation-a004').status, 'late');
 });
 
-test('queue list supports doctor, date, shift, and status filters together and returns only required patient fields', () => {
+test('current queue validates doctor, date, and required query parameters', async () => {
   const { service } = createFixture();
-  assert.equal(service.list({ doctorId: 'doctor-1' }).length, 3);
-  assert.equal(service.list({ date: '2030-01-10' }).length, 3);
-  assert.equal(service.list({ shift: 'pagi' }).length, 2);
-  const rows = service.list({ doctorId: 'doctor-1', date: '2030-01-10', shift: 'pagi', status: 'called' });
+
+  await assert.rejects(
+    service.current({ date: '2030-01-10' }),
+    { status: 400 }
+  );
+
+  await assert.rejects(
+    service.current({ doctorId: 'doctor-1', date: '2030-02-30' }),
+    { status: 400 }
+  );
+
+  await assert.rejects(
+    service.current({ doctorId: 'unknown', date: '2030-01-10' }),
+    { status: 404 }
+  );
+});
+
+test('queue list supports filters and provides reservation and service labels for frontline display', async () => {
+  const { service } = createFixture();
+
+  assert.equal((await service.list({ doctorId: 'doctor-1' })).length, 3);
+  assert.equal((await service.list({ date: '2030-01-10' })).length, 3);
+  assert.equal((await service.list({ shift: 'pagi' })).length, 2);
+
+  const rows = await service.list({
+    doctorId: 'doctor-1',
+    date: '2030-01-10',
+    shift: 'pagi',
+    status: 'called',
+  });
+
   assert.deepEqual(rows, [{
     queueId: 'queue-a002',
+    reservationId: 'reservation-a002',
     queueNumber: '002',
     doctorId: 'doctor-1',
     date: '2030-01-10',
     shift: 'pagi',
     patientName: 'Nama Pasien 2',
+    serviceName: null,
     status: 'called',
   }]);
-  assert.throws(() => service.list({ shift: 'malam' }), { status: 400 });
-  assert.throws(() => service.list({ doctorId: 'doctor-1', unknown: 'value' }), { status: 400 });
+
+  await assert.rejects(
+    service.list({ shift: 'malam' }),
+    { status: 400 }
+  );
+
+  await assert.rejects(
+    service.list({ doctorId: 'doctor-1', unknown: 'value' }),
+    { status: 400 }
+  );
 });
 
-test('queue list preserves unfiltered listing and reports the latest queue status', () => {
+test('queue list preserves unfiltered listing and reports the latest queue status', async () => {
   const { service } = createFixture();
-  assert.equal(service.list().length, 5);
+
+  assert.equal((await service.list()).length, 5);
+
   service.updateStatus('queue-a002', 'in_progress');
-  const updated = service.list({ doctorId: 'doctor-1', date: '2030-01-10', shift: 'pagi', status: 'in_progress' });
-  const changedQueue = updated.find((queue) => queue.queueNumber === '002');
+
+  const updated = await service.list({
+    doctorId: 'doctor-1',
+    date: '2030-01-10',
+    shift: 'pagi',
+    status: 'in_progress',
+  });
+
+  const changedQueue = updated.find(
+    (queue) => queue.queueNumber === '002'
+  );
+
   assert.ok(changedQueue);
   assert.equal(changedQueue.status, 'in_progress');
 });
@@ -183,30 +282,33 @@ test('authenticated queue API filters records and returns only the requested pat
     assert.equal(loginResponse.status, 200);
     const cookie = loginResponse.headers.get('set-cookie').split(';')[0];
 
-    const schedulesResponse = await fetch(`${baseUrl}/api/schedules`);
-    const schedules = (await schedulesResponse.json()).data;
-    const schedule = schedules.find((item) => item.doctorId === 'doctor-demo-001' && item.shift === 'pagi');
-    assert.ok(schedule);
+    const doctorId = 'doctor-ga-anisa';
+    const schedule = resourceRepositories.schedules.create({
+      doctorId, date: '2030-01-10', shift: 'pagi', startTime: '08:00', endTime: '13:00',
+      capacity: 4, bookedCount: 0, isActive: true,
+    });
     const reservationResponse = await fetch(`${baseUrl}/api/reservations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ patientId: 'patient-demo-001', serviceId: 'service-001', doctorId: 'doctor-demo-001', scheduleId: schedule.id, visitType: 'baru' }),
+      body: JSON.stringify({ patientId: 'patient-demo-001', serviceId: 'service-001', doctorId, scheduleId: schedule.id, visitType: 'baru' }),
     });
     assert.equal(reservationResponse.status, 201);
     const created = (await reservationResponse.json()).data;
 
-    const params = new URLSearchParams({ doctorId: 'doctor-demo-001', date: schedule.date, shift: 'pagi', status: 'waiting' });
+    const params = new URLSearchParams({ doctorId, date: schedule.date, shift: 'pagi', status: 'waiting' });
     const response = await fetch(`${baseUrl}/api/queues?${params}`, { headers: { Cookie: cookie } });
     assert.equal(response.status, 200);
     const queues = (await response.json()).data;
     const queue = queues.find((item) => item.queueId === created.queue.id);
     assert.deepEqual(queue, {
       queueId: created.queue.id,
+      reservationId: created.id,
       queueNumber: created.queue.queueNumber,
-      doctorId: 'doctor-demo-001',
+      doctorId,
       date: schedule.date,
       shift: 'pagi',
       patientName: 'Pasien Demonstrasi 1',
+      serviceName: 'Pemeriksaan Umum',
       status: 'waiting',
     });
 
@@ -220,7 +322,7 @@ test('authenticated queue API filters records and returns only the requested pat
     assert.equal(updatedQueue.status, 'present');
     assert.equal(updatedQueue.queueNumber, created.queue.queueNumber);
 
-    const presentParams = new URLSearchParams({ doctorId: 'doctor-demo-001', date: schedule.date, shift: 'pagi', status: 'present' });
+    const presentParams = new URLSearchParams({ doctorId, date: schedule.date, shift: 'pagi', status: 'present' });
     const refreshedResponse = await fetch(`${baseUrl}/api/queues?${presentParams}`, { headers: { Cookie: cookie } });
     const refreshedQueues = (await refreshedResponse.json()).data;
     assert.equal(refreshedQueues.find((item) => item.queueId === created.queue.id).status, 'present');
@@ -231,22 +333,21 @@ test('authenticated queue API filters records and returns only the requested pat
     assert.equal(updatedReservation.status, 'present');
     assert.equal(updatedReservation.queueNumber, created.queue.queueNumber);
 
-    const activeResponse = await fetch(`${baseUrl}/api/queues/current?doctorId=doctor-demo-001&date=${schedule.date}`);
+    const activeResponse = await fetch(`${baseUrl}/api/queues/current?doctorId=${doctorId}&date=${schedule.date}`);
     assert.deepEqual((await activeResponse.json()).data, []);
 
-    for (const status of ['called', 'in_progress']) {
-      const updateResponse = await fetch(`${baseUrl}/api/queues/${encodeURIComponent(created.queue.id)}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Cookie: cookie },
-        body: JSON.stringify({ status }),
-      });
-      assert.equal(updateResponse.status, 200);
-      assert.equal((await updateResponse.json()).data.status, status);
-    }
-
-    const servingResponse = await fetch(`${baseUrl}/api/queues/current?doctorId=doctor-demo-001&date=${schedule.date}`);
+    const markInProgressResponse = await fetch(`${baseUrl}/api/queues/${encodeURIComponent(created.queue.id)}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ status: 'in_progress' }),
+    });
+    assert.equal(markInProgressResponse.status, 200);
+    const markInProgressQueue = (await markInProgressResponse.json()).data;
+    assert.equal(markInProgressQueue.status, 'in_progress');
+    assert.equal(markInProgressQueue.queueNumber, created.queue.queueNumber);
+    const servingResponse = await fetch(`${baseUrl}/api/queues/current?doctorId=${doctorId}&date=${schedule.date}`);
     assert.deepEqual((await servingResponse.json()).data, [created.queue.queueNumber]);
-    const servingParams = new URLSearchParams({ doctorId: 'doctor-demo-001', date: schedule.date, shift: 'pagi', status: 'in_progress' });
+    const servingParams = new URLSearchParams({ doctorId, date: schedule.date, shift: 'pagi', status: 'in_progress' });
     const servingListResponse = await fetch(`${baseUrl}/api/queues?${servingParams}`, { headers: { Cookie: cookie } });
     const servingQueue = (await servingListResponse.json()).data.find((item) => item.queueId === created.queue.id);
     assert.equal(servingQueue.status, 'in_progress');

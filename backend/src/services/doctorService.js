@@ -9,7 +9,9 @@ function createDoctorService(repository) {
       const doctors = await repository.findAll();
       return doctors.filter((doctor) => (
         doctor.isActive
-        && (!query.serviceId || doctor.serviceIds.includes(query.serviceId))
+        && (!doctor.isDemo)
+        && (!query.branchId || doctor.branchId === query.branchId)
+        && (!query.serviceId || (doctor.serviceIds || []).includes(query.serviceId))
       ));
     },
   };

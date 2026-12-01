@@ -1,8 +1,32 @@
-import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
+import {
+  LayoutDashboard,
+  ClipboardList,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  Stethoscope,
+  ShieldCheck,
+  Activity,
+  Smile,
+  ArrowRight,
+  ArrowUpRight,
+  Sparkles,
+  UserRound,
+  ChevronLeft,
+ChevronRight,
+CircleHelp,
+Settings2,
+} from 'lucide-react'
 import './App.css'
 import './review.css'
 
-const serviceIcons = ['🦷', '✨', '🪥', '😁']
+const serviceIcons = [
+  Stethoscope,
+  ShieldCheck,
+  Activity,
+  Smile,
+]
 
 async function getApiData(path, options) {
   const response = await fetch(`/api/${path}`, options)
@@ -53,180 +77,113 @@ function IdentityMismatchDialog({ onClose }) {
         <div className="eyebrow"><span /> VERIFIKASI IDENTITAS</div>
         <h2 id="identity-dialog-title">NIK telah digunakan</h2>
         <p id="identity-dialog-description">NIK ini terdaftar dengan nama yang berbeda. Periksa kembali NIK dan nama lengkap Anda. Jika data tetap tidak cocok, silakan hubungi Frontline.</p>
-        <button className="button button-dark" type="button" onClick={onClose}>Periksa kembali <span>→</span></button>
+        <button className="button button-dark" type="button" onClick={onClose}>Periksa kembali <span>?</span></button>
       </section>
     </div>
   )
 }
 
-function ReservationList({ onBack, onLogout, onNavigate }) {
-  const [reservations, setReservations] = useState([]);
-  const [patients, setPatients] = useState([]);
-  const [services, setServices] = useState([]);
-  const [doctors, setDoctors] = useState([]);
-  const [schedules, setSchedules] = useState([]);
-  const [query, setQuery] = useState('');
-  const [doctorFilter, setDoctorFilter] = useState('');
-  const [dateFilter, setDateFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [selectedReservationId, setSelectedReservationId] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState('');
-  const [statusSaving, setStatusSaving] = useState(false);
-  const [statusError, setStatusError] = useState('');
-  const [statusSuccess, setStatusSuccess] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    Promise.all(['reservations', 'patients', 'services', 'doctors', 'schedules'].map(async (path) => {
-      const result = await getApiData(path, { signal: controller.signal });
-      return toRecordList(result);
-    }))
-      .then(([reservationData, patientData, serviceData, doctorData, scheduleData]) => {
-        if (controller.signal.aborted) return;
-        setReservations(reservationData);
-        setPatients(patientData);
-        setServices(serviceData);
-        setDoctors(doctorData);
-        setSchedules(scheduleData);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('Daftar reservasi gagal dimuat. Periksa koneksi ke server, lalu coba muat ulang.');
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [reloadKey]);
-
-  const patientById = new Map(patients.map((record) => [record.id, record]));
-  const serviceById = new Map(services.map((record) => [record.id, record]));
-  const doctorById = new Map(doctors.map((record) => [record.id, record]));
-  const scheduleById = new Map(schedules.map((record) => [record.id, record]));
-  const rows = reservations.map((reservation) => ({
-    reservation,
-    patient: patientById.get(reservation.patientId),
-    service: serviceById.get(reservation.serviceId),
-    doctor: doctorById.get(reservation.doctorId),
-    schedule: scheduleById.get(reservation.scheduleId),
-  }));
-  const normalizedQuery = query.trim().toLocaleLowerCase('id');
-  const filteredRows = rows.filter(({ reservation, patient, service, doctor, schedule }) => {
-    const matchesQuery = [reservation.id, patient?.name, service?.name, doctor?.name]
-      .some((value) => String(value || '').toLocaleLowerCase('id').includes(normalizedQuery));
-    const matchesDoctor = !doctorFilter || doctor?.id === doctorFilter || reservation.doctorId === doctorFilter;
-    const matchesDate = !dateFilter || schedule?.date === dateFilter;
-    const matchesStatus = !statusFilter || String(reservation.status || '').toLowerCase() === statusFilter;
-    return matchesQuery && matchesDoctor && matchesDate && matchesStatus;
-  });
-  const reservationStatuses = [...new Set(reservations.map((item) => String(item.status || '').trim()).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'id'));
-  const hasActiveFilters = Boolean(query || doctorFilter || dateFilter || statusFilter);
-  const selectedRow = rows.find(({ reservation }) => reservation.id === selectedReservationId);
-  const nextReservationStatuses = {
-    confirmed: ['waiting', 'cancelled'],
-    waiting: ['present', 'called', 'cancelled'],
-    present: ['called', 'cancelled'],
-    called: ['in_progress', 'cancelled'],
-    in_progress: ['completed'],
-    completed: [],
-    cancelled: [],
-  };
-  const statusLabels = {
-    confirmed: 'Terkonfirmasi', waiting: 'Menunggu', present: 'Hadir', called: 'Dipanggil',
-    in_progress: 'Sedang dilayani', completed: 'Selesai', cancelled: 'Dibatalkan',
-  };
-  const confirmedCount = reservations.filter((item) => String(item.status || '').toLowerCase() === 'confirmed').length;
-  const otherStatusCount = reservations.length - confirmedCount;
-  const formatDate = (value) => {
-    if (!value) return '?';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(date);
-  };
-
-  async function handleReservationStatusSave() {
-    if (!selectedReservationId || !selectedStatus) return;
-    setStatusSaving(true);
-    setStatusError('');
-    setStatusSuccess('');
-    try {
-      const updated = await patchApiData(`reservations/${encodeURIComponent(selectedReservationId)}/status`, { status: selectedStatus });
-      setReservations((current) => current.map((item) => item.id === updated.id ? updated : item));
-      setSelectedStatus(updated.status);
-      setStatusSuccess('Status reservasi berhasil diperbarui.');
-    } catch (requestError) {
-      setStatusError(requestError.message || 'Status reservasi gagal diperbarui. Silakan coba lagi.');
-    } finally {
-      setStatusSaving(false);
-    }
-  }
+function FrontlineShell({ active, onLogout, onNavigate, children }) {
+  const [scheduleOpen, setScheduleOpen] = useState(active === 'schedules' || active === 'reservations')
 
   return (
-    <FrontlineShell active="reservations" onLogout={onLogout} onNavigate={onNavigate}>
-    <main className="service-page reservation-page">
-      <header className="service-page-header"><button className="back-button" onClick={onBack} aria-label="Kembali ke beranda">?</button><span>Daftar Reservasi</span><button className="logout-button" onClick={onLogout}>Keluar</button><button className="reload-button" onClick={() => { setLoading(true); setError(''); setReloadKey((value) => value + 1) }} disabled={loading}>Muat Ulang</button></header>
-      <section className="reservation-content">
-        <div className="eyebrow"><span /> DATA KUNJUNGAN</div>
-        <h1>Daftar <em>Reservasi</em></h1>
-        <div className="reservation-summary" aria-label="Ringkasan reservasi">
-          <article><span>Total Reservasi</span><strong>{loading ? '?' : reservations.length}</strong></article>
-          <article><span>Terkonfirmasi</span><strong>{loading ? '?' : confirmedCount}</strong></article>
-          <article><span>Status lain</span><strong>{loading ? '?' : otherStatusCount}</strong></article>
-        </div>
-        <div className="reservation-filters">
-          <label className="reservation-search">Cari reservasi
-            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ID, pasien, dokter, atau layanan" />
-          </label>
-          <label className="reservation-filter">Dokter
-            <select value={doctorFilter} onChange={(event) => setDoctorFilter(event.target.value)} disabled={loading || doctors.length === 0}>
-              <option value="">Semua dokter</option>
-              {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
-            </select>
-          </label>
-          <label className="reservation-filter">Tanggal kunjungan
-            <input type="date" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} />
-          </label>
-          <label className="reservation-filter">Status reservasi
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} disabled={loading || reservationStatuses.length === 0}>
-              <option value="">Semua status</option>
-              {reservationStatuses.map((status) => <option key={status} value={status.toLowerCase()}>{status}</option>)}
-            </select>
-          </label>
-          <button className="clear-reservation-filters" type="button" onClick={() => { setQuery(''); setDoctorFilter(''); setDateFilter(''); setStatusFilter('') }} disabled={!hasActiveFilters}>Hapus filter</button>
-        </div>
-        {loading && <p className="reservation-message" role="status">Memuat daftar reservasi...</p>}
-        {!loading && error && <p className="reservation-message reservation-error" role="alert">{error}</p>}
-        {!loading && !error && reservations.length === 0 && <p className="reservation-message">Belum ada reservasi.</p>}
-        {!loading && !error && reservations.length > 0 && filteredRows.length === 0 && <p className="reservation-message">Tidak ada reservasi yang sesuai dengan filter. Ubah dokter, tanggal, atau kata kunci.</p>}
-        {!loading && !error && filteredRows.length > 0 && (
-          <div className="reservation-table-wrap"><table className="reservation-table">
-            <thead><tr><th>ID Reservasi</th><th>Nama Pasien</th><th>Layanan</th><th>Dokter</th><th>Jadwal Kunjungan</th><th>Jenis Kunjungan</th><th>Status</th><th>Dibuat</th><th>Aksi</th></tr></thead>
-            <tbody>{filteredRows.map(({ reservation, patient, service, doctor, schedule }) => (
-              <tr key={reservation.id}>
-                <td>{reservation.id || '?'}</td><td>{patient?.name || '?'}</td><td>{service?.name || '?'}</td><td>{doctor?.name || '?'}</td>
-                <td>{schedule ? <>{formatDate(schedule.date)}{(schedule.startTime || schedule.endTime) && <small>{schedule.startTime || ''}{schedule.endTime ? `?${schedule.endTime}` : ''}</small>}</> : '?'}</td>
-                <td>{reservation.visitType || '?'}</td><td><span className={`reservation-status ${String(reservation.status || '').toLowerCase() === 'confirmed' ? 'is-confirmed' : ''}`}>{statusLabels[reservation.status] || reservation.status || '?'}</span></td><td>{formatDate(reservation.createdAt)}</td><td><button className="reservation-detail-button" type="button" onClick={() => { setSelectedReservationId(reservation.id); setSelectedStatus(reservation.status); setStatusError(''); setStatusSuccess('') }}>Detail</button></td>
-              </tr>
-            ))}</tbody>
-          </table></div>
-        )}
-        {selectedRow && <section className="reservation-detail" aria-label="Detail reservasi">
-          <div className="reservation-detail-heading"><div><div className="eyebrow"><span /> DETAIL RESERVASI</div><h2>{selectedRow.reservation.id}</h2></div><button type="button" className="reservation-detail-close" onClick={() => setSelectedReservationId('')} aria-label="Tutup detail">×</button></div>
-          <dl><div><dt>Pasien</dt><dd>{selectedRow.patient?.name || '?'}</dd></div><div><dt>Layanan</dt><dd>{selectedRow.service?.name || '?'}</dd></div><div><dt>Dokter</dt><dd>{selectedRow.doctor?.name || '?'}</dd></div><div><dt>Jadwal</dt><dd>{selectedRow.schedule ? `${formatDate(selectedRow.schedule.date)} ${selectedRow.schedule.startTime || ''}` : '?'}</dd></div><div><dt>Status saat ini</dt><dd>{statusLabels[selectedRow.reservation.status] || selectedRow.reservation.status || '?'}</dd></div></dl>
-          <section className="reservation-administrative" aria-label="Data administratif pasien">
-            <h3>Data Administratif Pasien</h3>
-            <dl><div><dt>NIK</dt><dd>{selectedRow.patient?.nik || 'NIK tidak tersedia'}</dd></div><div><dt>Nama lengkap</dt><dd>{selectedRow.patient?.name || 'Nama pasien tidak tersedia'}</dd></div><div><dt>Nomor telepon</dt><dd>{selectedRow.patient?.phone || 'Nomor telepon tidak tersedia'}</dd></div><div><dt>Alamat</dt><dd className="reservation-address">{selectedRow.patient?.address || 'Alamat belum tersedia'}</dd></div></dl>
-          </section>
-          <label className="reservation-status-edit">Perbarui status<select value={selectedStatus} onChange={(event) => { setSelectedStatus(event.target.value); setStatusError(''); setStatusSuccess('') }} disabled={statusSaving || nextReservationStatuses[selectedRow.reservation.status]?.length === 0}><option value={selectedRow.reservation.status}>{statusLabels[selectedRow.reservation.status] || selectedRow.reservation.status}</option>{(nextReservationStatuses[selectedRow.reservation.status] || []).map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label>
-          {statusError && <p className="form-error" role="alert">{statusError}</p>}{statusSuccess && <p className="status-save-success" role="status">{statusSuccess}</p>}
-          <button className="button button-dark" type="button" onClick={handleReservationStatusSave} disabled={statusSaving || selectedStatus === selectedRow.reservation.status}>{statusSaving ? 'Menyimpan...' : 'Simpan Status'} <span>→</span></button>
-        </section>}
-      </section>
-    </main>
-    </FrontlineShell>
-  );
-}
+    <div className="frontline-shell">
+      <aside className="frontline-sidebar">
+        <a
+          className="frontline-brand"
+          href="/frontline/dashboard"
+          onClick={(event) => {
+            event.preventDefault()
+            onNavigate('frontlineDashboard')
+          }}
+        >
+          <span className="frontline-brand-mark">
+  <Smile size={23} strokeWidth={1.8} />
+</span>
+          <span>
+            <strong>MBA</strong>
+            <small>DENTALCARE</small>
+          </span>
+        </a>
 
+        <nav aria-label="Navigasi Frontline">
+          <a
+            className={active === 'dashboard' ? 'is-active' : ''}
+            href="/frontline/dashboard"
+            onClick={(event) => {
+              event.preventDefault()
+              onNavigate('frontlineDashboard')
+            }}
+          >
+            <span><LayoutDashboard size={18} strokeWidth={1.8} /></span>
+            Dashboard
+          </a>
+
+          <a
+            className={active === 'queues' ? 'is-active' : ''}
+            href="/frontline/queues"
+            onClick={(event) => {
+              event.preventDefault()
+              onNavigate('queues')
+            }}
+          >
+            <span><ClipboardList size={18} strokeWidth={1.8} /></span>
+            Daftar Antrean
+          </a>
+
+          <button
+            className="frontline-nav-group"
+            aria-expanded={scheduleOpen}
+            onClick={() => setScheduleOpen((open) => !open)}
+          >
+            <span><CalendarDays size={18} strokeWidth={1.8} /></span>
+            Manajemen Jadwal
+            <b>
+              {scheduleOpen
+                ? <ChevronUp size={15} />
+                : <ChevronDown size={15} />}
+            </b>
+          </button>
+
+          {scheduleOpen && (
+            <div className="frontline-subnav">
+              <a
+                href="/frontline/schedules"
+                onClick={(event) => {
+                  event.preventDefault()
+                  onNavigate('scheduleManagement')
+                }}
+              >
+                Jadwal Dokter
+              </a>
+              <a
+                href="/frontline/reservations"
+                onClick={(event) => {
+                  event.preventDefault()
+                  onNavigate('reservations')
+                }}
+              >
+                Reservasi
+              </a>
+            </div>
+          )}
+        </nav>
+
+        <button className="frontline-logout" onClick={onLogout}>
+          Keluar
+        </button>
+      </aside>
+
+      <div className="frontline-main">
+        <header className="frontline-topbar">
+          <strong>MBA Dentalcare</strong>
+        </header>
+        {children}
+      </div>
+    </div>
+  )
+}
 
 function localDateString(date = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -246,9 +203,11 @@ function formatClinicDate(dateString) {
   return new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(new Date(`${dateString}T00:00:00Z`))
 }
 
-function ScheduleManagement({ onBack, onLogout, onNavigate }) {
+function ScheduleManagement({ onLogout, onNavigate }) {
   const today = localDateString()
   const lastDate = addLocalDateDays(today, 13)
+  const startOfWeek = (value) => addLocalDateDays(value, -new Date(`${value}T00:00:00Z`).getUTCDay())
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(today))
   const [doctors, setDoctors] = useState([])
   const [schedules, setSchedules] = useState([])
   const [loading, setLoading] = useState(true)
@@ -256,84 +215,434 @@ function ScheduleManagement({ onBack, onLogout, onNavigate }) {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const [actionOpen, setActionOpen] = useState(false)
+  const [modalMode, setModalMode] = useState('')
+  const [editingSchedule, setEditingSchedule] = useState(null)
+  const [createForm, setCreateForm] = useState({ date: today, doctorMorning: '', doctorAfternoon: '' })
+  const [editForm, setEditForm] = useState({ date: '', shift: '', doctorId: '' })
+  const [formError, setFormError] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
     Promise.all([getApiData('doctors', { signal: controller.signal }), getApiData('schedules', { signal: controller.signal })])
       .then(([doctorData, scheduleData]) => {
         if (!Array.isArray(doctorData) || !Array.isArray(scheduleData)) throw new Error('Format data dokter atau jadwal tidak sesuai.')
-        if (controller.signal.aborted) return
-        setDoctors(doctorData)
-        setSchedules(scheduleData)
+        if (!controller.signal.aborted) { setDoctors(doctorData); setSchedules(scheduleData) }
       })
-      .catch(() => { if (!controller.signal.aborted) setError('Data dokter atau jadwal gagal dimuat. Periksa koneksi server, lalu coba muat ulang.') })
+      .catch(() => { if (!controller.signal.aborted) setError('Data dokter atau jadwal gagal dimuat. Periksa koneksi server, lalu muat ulang.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [reloadKey])
 
-  async function handleSubmit(event) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const formData = new FormData(form)
-    const doctorId = String(formData.get('doctorId') || '')
-    const date = String(formData.get('date') || '')
-    const shift = String(formData.get('shift') || '')
-    setError('')
-    setSuccess('')
-    if (!doctorId) { setError('Pilih dokter terlebih dahulu.'); return }
-    if (!date) { setError('Pilih tanggal jadwal.'); return }
-    if (date < today || date > lastDate) { setError(`Tanggal harus berada antara ${formatClinicDate(today)} dan ${formatClinicDate(lastDate)}.`); return }
-    if (!['pagi', 'siang'].includes(shift)) { setError('Pilih shift Pagi atau Siang.'); return }
+  const weekDates = Array.from({ length: 7 }, (_, index) => addLocalDateDays(weekStart, index))
+  const doctorById = new Map(doctors.map((doctor) => [doctor.id, doctor]))
+  const currentSchedules = schedules.filter((schedule) => schedule.isActive)
+  const calendarDoctors = [...doctors]
+  currentSchedules.forEach((schedule) => {
+    if (!calendarDoctors.some((doctor) => doctor.id === schedule.doctorId)) calendarDoctors.push({ id: schedule.doctorId, name: 'Dokter tidak ditemukan' })
+  })
+  const activeDoctors = doctors.filter((doctor) => doctor.isActive !== false)
+  const formatShortDate = (value) => new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(`${value}T00:00:00Z`))
+  const rangeTitle = `${formatShortDate(weekDates[0])} – ${formatShortDate(weekDates[6])} ${weekDates[6].slice(0, 4)}`
+  const dayNames = weekDates.map((value) => new Intl.DateTimeFormat('id-ID', { weekday: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(`${value}T00:00:00Z`)))
 
+  function openCreateModal() {
+    setCreateForm({ date: today, doctorMorning: '', doctorAfternoon: '' }); setFormError(''); setModalMode('create'); setActionOpen(false)
+  }
+  function openEditModal(schedule) {
+    setEditingSchedule(schedule); setEditForm({ date: schedule.date, shift: schedule.shift, doctorId: schedule.doctorId }); setFormError(''); setModalMode('edit')
+  }
+  async function handleCreateSchedules(event) {
+    event.preventDefault(); setFormError('')
+    const { date, doctorMorning, doctorAfternoon } = createForm
+    const choices = [doctorMorning && { doctorId: doctorMorning, shift: 'pagi' }, doctorAfternoon && { doctorId: doctorAfternoon, shift: 'siang' }].filter(Boolean)
+    if (!choices.length) { setFormError('Pilih setidaknya satu dokter untuk jadwal.'); return }
+    if (date < today || date > lastDate) { setFormError(`Tanggal harus berada antara ${formatClinicDate(today)} dan ${formatClinicDate(lastDate)}.`); return }
+    setSaving(true); const createdSchedules = []
+    try {
+      for (const choice of choices) {
+        const result = await postApiData('schedules', { ...choice, date })
+        if (result.status !== 201 || !result.data?.id || result.data.date !== date || result.data.shift !== choice.shift || result.data.doctorId !== choice.doctorId) throw new Error('Server tidak mengonfirmasi penyimpanan jadwal.')
+        createdSchedules.push(result.data)
+      }
+      setSchedules((current) => [...current, ...createdSchedules]); setModalMode(''); setSuccess('Jadwal berhasil ditambahkan.')
+    } catch (requestError) {
+      if (createdSchedules.length) setSchedules((current) => [...current, ...createdSchedules])
+      setFormError(requestError.status === 409 ? 'Jadwal dokter untuk tanggal dan shift tersebut sudah tersedia.' : requestError.message || 'Jadwal gagal disimpan.')
+    } finally { setSaving(false) }
+  }
+  async function handleUpdateSchedule(event) {
+    event.preventDefault(); if (!editingSchedule) return; setFormError('')
+    if (!editForm.doctorId) { setFormError('Pilih dokter terlebih dahulu.'); return }
+    if (!editForm.date || editForm.date < today || editForm.date > lastDate) { setFormError(`Tanggal harus berada antara ${formatClinicDate(today)} dan ${formatClinicDate(lastDate)}.`); return }
+    if (editingSchedule.bookedCount > 0) { setFormError('Jadwal dengan reservasi tidak dapat diubah.'); return }
     setSaving(true)
     try {
-      const result = await postApiData('schedules', { doctorId, date, shift })
-      if (result.status !== 201 || !result.data?.id || result.data.doctorId !== doctorId || result.data.date !== date || result.data.shift !== shift) {
-        throw new Error('Server tidak mengembalikan jadwal yang tersimpan dengan benar.')
-      }
-      setSuccess('Jadwal berhasil disimpan.')
-      setLoading(true)
-      setReloadKey((value) => value + 1)
-      form.reset()
-    } catch (requestError) {
-      setError(requestError.status === 409
-        ? 'Jadwal dokter untuk tanggal dan shift tersebut sudah tersedia.'
-        : requestError.message || 'Jadwal gagal disimpan. Silakan coba lagi.')
-    } finally {
-      setSaving(false)
-    }
+      const response = await fetch(`/api/schedules/${encodeURIComponent(editingSchedule.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(editForm) })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) { const updateError = new Error(payload.error || 'Jadwal gagal diubah.'); updateError.status = response.status; throw updateError }
+      const updated = payload.data
+      if (!updated?.id || updated.id !== editingSchedule.id || updated.date !== editForm.date || updated.shift !== editForm.shift || updated.doctorId !== editForm.doctorId) throw new Error('Server tidak mengonfirmasi perubahan jadwal dengan benar.')
+      setSchedules((current) => current.map((item) => item.id === updated.id ? updated : item)); setModalMode(''); setEditingSchedule(null); setSuccess('Jadwal berhasil diubah.')
+    } catch (requestError) { setFormError(requestError.message || 'Jadwal gagal diubah.') }
+    finally { setSaving(false) }
   }
-
-  const doctorById = new Map(doctors.map((doctor) => [doctor.id, doctor]))
+  const formatDate = (value) => new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(new Date(`${value}T00:00:00Z`))
 
   return (
     <FrontlineShell active="schedules" onLogout={onLogout} onNavigate={onNavigate}>
-    <main className="service-page schedule-management-page">
-      <header className="service-page-header"><button className="back-button" onClick={onBack} aria-label="Kembali ke beranda">?</button><span>Manajemen Jadwal Dokter</span><button className="logout-button" onClick={onLogout}>Keluar</button></header>
-      <section className="schedule-management-content">
-        <div className="eyebrow"><span /> KHUSUS FRONTLINE</div>
-        <h1>Manajemen Jadwal <em>Dokter</em></h1>
-        <p className="service-page-intro">Tambahkan jadwal untuk hari ini sampai {formatClinicDate(lastDate)}.</p>
-        <form className="schedule-management-form" onSubmit={handleSubmit}>
-          <label>Dokter<select name="doctorId" defaultValue="" required disabled={loading || doctors.length === 0}><option value="" disabled>Pilih dokter</option>{doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}</select></label>
-          <label>Tanggal<input type="date" name="date" required min={today} max={lastDate} disabled={loading} /></label>
-          <label>Shift<select name="shift" defaultValue="" required><option value="" disabled>Pilih shift</option><option value="pagi">Pagi</option><option value="siang">Siang</option></select></label>
-          {error && <p className="schedule-feedback schedule-error" role="alert">{error}</p>}
-          {success && <p className="schedule-feedback schedule-success" role="status">{success}</p>}
-          <button className="button button-dark" type="submit" disabled={saving || loading || doctors.length === 0}>{saving ? 'Menyimpan...' : 'Simpan Jadwal'} <span>?</span></button>
-        </form>
-        <p className="schedule-branch-note">Aplikasi ini mengelola satu cabang. Frontline tetap perlu memastikan jadwal tidak bertabrakan dengan cabang lain secara manual.</p>
-        <div className="schedule-list-heading"><h2>Jadwal Tersimpan</h2><button className="reload-button" onClick={() => { setLoading(true); setError(''); setReloadKey((value) => value + 1) }} disabled={loading}>Muat Ulang</button></div>
-        {loading && <p className="reservation-message" role="status">Memuat data dokter dan jadwal...</p>}
-        {!loading && error && schedules.length === 0 && <p className="reservation-message reservation-error" role="alert">{error}</p>}
-        {!loading && !error && schedules.length === 0 && <p className="reservation-message">Belum ada jadwal tersimpan.</p>}
-        {!loading && schedules.length > 0 && <div className="managed-schedule-list">{[...schedules].sort((a,b) => a.date.localeCompare(b.date) || String(a.shift).localeCompare(String(b.shift))).map((schedule) => <article className="managed-schedule-card" key={schedule.id}><div><strong>{doctorById.get(schedule.doctorId)?.name || 'Dokter tidak ditemukan'}</strong><small>{formatClinicDate(schedule.date)}</small></div><span className="managed-shift">Shift {schedule.shift === 'pagi' ? 'Pagi' : schedule.shift === 'siang' ? 'Siang' : schedule.shift || '?'}</span><span className="managed-hours">{schedule.startTime || '?'}{schedule.endTime ? `?${schedule.endTime}` : ''}</span>{schedule.isActive !== undefined && <span className={`managed-status ${schedule.isActive ? 'active' : ''}`}>{schedule.isActive ? 'Aktif' : 'Nonaktif'}</span>}</article>)}</div>}
-      </section>
-    </main>
+      <main className="service-page schedule-management-page weekly-schedule-page">
+        <section className="weekly-schedule-content">
+          <div className="frontline-breadcrumb">Manajemen Jadwal <span>/</span> Jadwal Dokter</div>
+          <div className="weekly-schedule-heading"><div><h1>Jadwal Dokter</h1><p>Kalender jadwal praktik mingguan</p></div><div className="schedule-action-menu"><button type="button" className="schedule-action-trigger" aria-expanded={actionOpen} onClick={() => setActionOpen((open) => !open)}>Tindakan <Settings2 size={16} strokeWidth={1.8} /></button>{actionOpen && <div className="schedule-action-options"><button type="button" onClick={openCreateModal}>Tambah Jadwal</button><button type="button" onClick={() => { setActionOpen(false); setSuccess('Pilih blok jadwal pada kalender untuk mengubahnya.') }}>Ubah Jadwal</button></div>}</div></div>
+          {success && <p className="schedule-feedback schedule-success" role="status">{success}</p>}{error && <p className="schedule-feedback schedule-error" role="alert">{error}<button type="button" onClick={() => { setLoading(true); setError(''); setReloadKey((value) => value + 1) }}>Muat ulang</button></p>}
+          <div className="weekly-calendar-toolbar"><div className="weekly-calendar-navigation"><button
+  type="button"
+  aria-label="Minggu sebelumnya"
+  onClick={() => setWeekStart((current) => addLocalDateDays(current, -7))}
+>
+  <ChevronLeft size={18} />
+</button>
+
+<button
+  type="button"
+  aria-label="Minggu berikutnya"
+  onClick={() => setWeekStart((current) => addLocalDateDays(current, 7))}
+>
+  <ChevronRight size={18} />
+</button><strong>{rangeTitle}</strong><label className="calendar-date-picker" aria-label="Pilih tanggal">
+  <CalendarDays size={17} />
+  <input
+    type="date"
+    value={weekStart}
+    onChange={(event) => event.target.value && setWeekStart(startOfWeek(event.target.value))}
+  />
+</label><button type="button" className="today-button" onClick={() => setWeekStart(startOfWeek(today))}>Hari Ini</button></div><span className="calendar-timezone">Waktu Indonesia Barat</span></div>
+          {loading && <p className="reservation-message" role="status">Memuat jadwal dokter...</p>}
+          {!loading && <div className="weekly-calendar-scroll"><div className="weekly-calendar" role="table" aria-label="Kalender jadwal dokter mingguan"><div className="weekly-calendar-header" role="row"><div className="doctor-column-heading" role="columnheader">Dokter</div>{weekDates.map((value, index) => <div className={`calendar-day-heading ${value === today ? 'is-today' : ''}`} role="columnheader" key={value}><span>{dayNames[index]}</span><strong>{Number(value.slice(8, 10))}</strong><small>{formatShortDate(value)}</small></div>)}</div>{calendarDoctors.map((doctor) => <div className="weekly-calendar-row" role="row" key={doctor.id}><div className="calendar-doctor-name" role="rowheader">{doctor.name}</div>{weekDates.map((value) => { const daySchedules = currentSchedules.filter((schedule) => schedule.doctorId === doctor.id && schedule.date === value).sort((a, b) => (a.shift === 'pagi' ? 0 : 1) - (b.shift === 'pagi' ? 0 : 1) || String(a.startTime).localeCompare(String(b.startTime))); return <div className={`calendar-day-cell ${value === today ? 'is-today' : ''}`} role="cell" key={`${doctor.id}-${value}`}>{daySchedules.map((schedule) => <button type="button" className={`schedule-calendar-block shift-${schedule.shift}`} key={schedule.id} onClick={() => openEditModal(schedule)} aria-label={`Ubah jadwal ${doctor.name}, ${schedule.shift}, ${formatDate(schedule.date)}`}><strong>Shift {schedule.shift === 'pagi' ? 'Pagi' : 'Siang'}</strong><span>{schedule.startTime}&ndash;{schedule.endTime}</span></button>)}</div>})}</div>)}{!calendarDoctors.length && <div className="weekly-calendar-empty">Belum ada data dokter dari API.</div>}</div></div>}
+        </section>
+        {modalMode && <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setModalMode('') }}><section className="schedule-modal" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title"><header><div><h2 id="schedule-modal-title">{modalMode === 'create' ? 'Tambah Jadwal Dokter' : 'Ubah Jadwal Dokter'}</h2><p>{modalMode === 'create' ? 'Masukkan informasi jadwal praktik dokter.' : 'Perbarui jadwal praktik dokter.'}</p></div><button type="button" aria-label="Tutup" onClick={() => setModalMode('')} disabled={saving}>×</button></header>{modalMode === 'create' ? <form onSubmit={handleCreateSchedules}><label className="schedule-modal-field">Tanggal<input type="date" min={today} max={lastDate} value={createForm.date} onChange={(event) => setCreateForm((current) => ({ ...current, date: event.target.value }))} required /></label><div className="schedule-modal-shifts"><div className="schedule-modal-shift morning"><strong>Pagi</strong><span>08.00 &ndash; 13.00</span></div><div className="schedule-modal-shift afternoon"><strong>Siang</strong><span>14.00 &ndash; 19.00</span></div></div><div className="schedule-modal-doctors"><label className="schedule-modal-field">Dokter 1<select value={createForm.doctorMorning} onChange={(event) => setCreateForm((current) => ({ ...current, doctorMorning: event.target.value }))}><option value="">Cari atau pilih dokter...</option>{activeDoctors.map((doctor) => <option value={doctor.id} key={doctor.id}>{doctor.name}</option>)}</select></label><label className="schedule-modal-field">Dokter 2<select value={createForm.doctorAfternoon} onChange={(event) => setCreateForm((current) => ({ ...current, doctorAfternoon: event.target.value }))}><option value="">Cari atau pilih dokter...</option>{activeDoctors.map((doctor) => <option value={doctor.id} key={doctor.id}>{doctor.name}</option>)}</select></label></div>{formError && <p className="schedule-feedback schedule-error" role="alert">{formError}</p>}<footer><button type="button" className="schedule-modal-cancel" onClick={() => setModalMode('')} disabled={saving}>Batal</button><button type="submit" className="schedule-modal-submit" disabled={saving || !activeDoctors.length}>{saving ? 'Menyimpan...' : 'Tambah Jadwal'}</button></footer></form> : <form onSubmit={handleUpdateSchedule}><label className="schedule-modal-field">Tanggal<input type="date" min={today} max={lastDate} value={editForm.date} onChange={(event) => setEditForm((current) => ({ ...current, date: event.target.value }))} required /></label><div className="schedule-modal-shifts"><label className={`schedule-modal-shift morning ${editForm.shift === 'pagi' ? 'selected' : ''}`}><input type="radio" name="edit-shift" value="pagi" checked={editForm.shift === 'pagi'} onChange={(event) => setEditForm((current) => ({ ...current, shift: event.target.value }))} /><strong>Pagi</strong><span>08.00 � 13.00</span></label><label className={`schedule-modal-shift afternoon ${editForm.shift === 'siang' ? 'selected' : ''}`}><input type="radio" name="edit-shift" value="siang" checked={editForm.shift === 'siang'} onChange={(event) => setEditForm((current) => ({ ...current, shift: event.target.value }))} /><strong>Siang</strong><span>14.00 � 19.00</span></label></div><label className="schedule-modal-field">Dokter<select value={editForm.doctorId} onChange={(event) => setEditForm((current) => ({ ...current, doctorId: event.target.value }))} required><option value="">Pilih dokter</option>{activeDoctors.map((doctor) => <option value={doctor.id} key={doctor.id}>{doctor.name}</option>)}</select></label>{editingSchedule?.bookedCount > 0 && <p className="schedule-feedback schedule-error" role="alert">Jadwal ini memiliki reservasi dan tidak dapat diubah.</p>}{formError && <p className="schedule-feedback schedule-error" role="alert">{formError}</p>}<footer><button type="button" className="schedule-modal-cancel" onClick={() => setModalMode('')} disabled={saving}>Batal</button><button type="submit" className="schedule-modal-submit" disabled={saving || editingSchedule?.bookedCount > 0 || !activeDoctors.some((doctor) => doctor.id === editForm.doctorId)}>{saving ? 'Menyimpan...' : 'Ubah'}</button></footer></form>}</section></div>}
+      </main>
     </FrontlineShell>
   )
 }
 
+function ReservationList({ onLogout, onNavigate }) {
+  const [reservations, setReservations] = useState([])
+  const [patients, setPatients] = useState([])
+  const [services, setServices] = useState([])
+  const [doctors, setDoctors] = useState([])
+  const [schedules, setSchedules] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [selectedReservation, setSelectedReservation] = useState(null)
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    setLoading(true)
+    setError('')
+
+    Promise.all([
+      getApiData('reservations', { signal: controller.signal }),
+      getApiData('patients', { signal: controller.signal }),
+      getApiData('services', { signal: controller.signal }),
+      getApiData('doctors', { signal: controller.signal }),
+      getApiData('schedules', { signal: controller.signal }),
+    ])
+      .then(([reservationData, patientData, serviceData, doctorData, scheduleData]) => {
+        if (controller.signal.aborted) return
+
+        setReservations(toRecordList(reservationData))
+        setPatients(toRecordList(patientData))
+        setServices(toRecordList(serviceData))
+        setDoctors(toRecordList(doctorData))
+        setSchedules(toRecordList(scheduleData))
+      })
+      .catch((requestError) => {
+        if (controller.signal.aborted) return
+        setError(requestError.status === 401
+          ? 'Sesi Frontline berakhir. Silakan login kembali.'
+          : 'Daftar reservasi gagal dimuat. Periksa koneksi server, lalu coba lagi.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [reloadKey])
+
+  const patientById = new Map(patients.map((item) => [item.id, item]))
+  const serviceById = new Map(services.map((item) => [item.id, item]))
+  const doctorById = new Map(doctors.map((item) => [item.id, item]))
+  const scheduleById = new Map(schedules.map((item) => [item.id, item]))
+
+  const statusLabels = {
+    confirmed: 'Dikonfirmasi',
+    waiting: 'Menunggu',
+    present: 'Hadir',
+    called: 'Dipanggil',
+    in_progress: 'Sedang dilayani',
+    late: 'Terlambat',
+    completed: 'Selesai',
+    cancelled: 'Dibatalkan',
+  }
+
+  const formatDate = (value) => {
+    if (!value) return '-'
+    const date = new Date(`${value}T00:00:00Z`)
+    if (Number.isNaN(date.getTime())) return '-'
+    return new Intl.DateTimeFormat('id-ID', {
+      dateStyle: 'long',
+      timeZone: 'Asia/Jakarta',
+    }).format(date)
+  }
+
+  const normalizedSearch = search.trim().toLocaleLowerCase('id')
+
+  const filteredReservations = reservations.filter((reservation) => {
+    const patient = patientById.get(reservation.patientId)
+    const service = serviceById.get(reservation.serviceId)
+    const doctor = doctorById.get(reservation.doctorId)
+    const schedule = scheduleById.get(reservation.scheduleId)
+
+    const searchableText = [
+      reservation.id,
+      reservation.queueNumber,
+      patient?.name,
+      patient?.nik,
+      service?.name,
+      doctor?.name,
+    ].filter(Boolean).join(' ').toLocaleLowerCase('id')
+
+    const matchesSearch = searchableText.includes(normalizedSearch)
+    const matchesStatus = !statusFilter || reservation.status === statusFilter
+
+    return matchesSearch && matchesStatus
+  })
+
+  const confirmedCount = reservations.filter((item) => item.status === 'confirmed').length
+  const completedCount = reservations.filter((item) => item.status === 'completed').length
+  const cancelledCount = reservations.filter((item) => item.status === 'cancelled').length
+
+  return (
+    <FrontlineShell active="reservations" onLogout={onLogout} onNavigate={onNavigate}>
+      <main className="service-page reservation-page">
+        <section className="reservation-content">
+          <div className="frontline-breadcrumb">
+            Frontline <span>/</span> Manajemen Reservasi
+          </div>
+
+          <div className="schedule-management-heading">
+            <div>
+              <h1>Daftar Reservasi</h1>
+              <p>Kelola dan pantau reservasi pasien klinik.</p>
+            </div>
+            <button
+              type="button"
+              className="reload-button"
+              onClick={() => setReloadKey((value) => value + 1)}
+              disabled={loading}
+            >
+              {loading ? 'Memuat...' : 'Muat Ulang'}
+            </button>
+          </div>
+
+          <div className="reservation-summary">
+            <article>
+              <span>Total Reservasi</span>
+              <strong>{reservations.length}</strong>
+            </article>
+            <article>
+              <span>Dikonfirmasi</span>
+              <strong>{confirmedCount}</strong>
+            </article>
+            <article>
+              <span>Selesai</span>
+              <strong>{completedCount}</strong>
+            </article>
+          </div>
+
+          <div className="reservation-filters">
+            <label className="reservation-search">
+              Cari reservasi
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Nama pasien, NIK, atau nomor reservasi..."
+              />
+            </label>
+
+            <label className="reservation-filter">
+              Status reservasi
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+              >
+                <option value="">Semua status</option>
+                {Object.entries(statusLabels).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {loading && (
+            <p className="reservation-message" role="status">
+              Memuat daftar reservasi...
+            </p>
+          )}
+
+          {!loading && error && (
+            <p className="reservation-message reservation-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          {!loading && !error && filteredReservations.length === 0 && (
+            <p className="reservation-message">
+              {reservations.length
+                ? 'Tidak ada reservasi yang sesuai dengan pencarian atau filter.'
+                : 'Belum ada data reservasi.'}
+            </p>
+          )}
+
+          {!loading && !error && filteredReservations.length > 0 && (
+            <div className="reservation-table-wrap">
+              <table className="reservation-table">
+                <thead>
+                  <tr>
+                    <th>No. Reservasi</th>
+                    <th>Pasien</th>
+                    <th>Layanan</th>
+                    <th>Dokter</th>
+                    <th>Tanggal</th>
+                    <th>Shift</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredReservations.map((reservation) => {
+                    const patient = patientById.get(reservation.patientId)
+                    const service = serviceById.get(reservation.serviceId)
+                    const doctor = doctorById.get(reservation.doctorId)
+                    const schedule = scheduleById.get(reservation.scheduleId)
+
+                    return (
+                      <tr key={reservation.id}>
+                        <td>
+                          {reservation.id}
+                          <small>
+                            {reservation.queueNumber
+                              ? `Antrean A${String(reservation.queueNumber).padStart(3, '0')}`
+                              : 'Belum ada nomor antrean'}
+                          </small>
+                        </td>
+                        <td>{patient?.name || 'Data pasien tidak ditemukan'}</td>
+                        <td>{service?.name || '-'}</td>
+                        <td>{doctor?.name || '-'}</td>
+                        <td>{formatDate(schedule?.date)}</td>
+                        <td>
+                          {schedule?.shift === 'pagi'
+                            ? 'Pagi'
+                            : schedule?.shift === 'siang'
+                              ? 'Siang'
+                              : schedule?.shift || '-'}
+                        </td>
+                        <td>
+                          <span className={`reservation-status is-${reservation.status}`}>
+                            {statusLabels[reservation.status] || reservation.status}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            className="reservation-detail-button"
+                            type="button"
+                            onClick={() => setSelectedReservation(reservation)}
+                          >
+                            Detail
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {selectedReservation && (() => {
+          const reservation = selectedReservation
+          const patient = patientById.get(reservation.patientId)
+          const service = serviceById.get(reservation.serviceId)
+          const doctor = doctorById.get(reservation.doctorId)
+          const schedule = scheduleById.get(reservation.scheduleId)
+
+          return (
+            <div
+              className="identity-dialog-backdrop"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setSelectedReservation(null)
+              }}
+            >
+              <section
+                className="reservation-detail"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="reservation-detail-title"
+              >
+                <div className="reservation-detail-heading">
+                  <div>
+                    <div className="frontline-breadcrumb">Detail Reservasi</div>
+                    <h2 id="reservation-detail-title">Informasi Reservasi</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="reservation-detail-close"
+                    onClick={() => setSelectedReservation(null)}
+                    aria-label="Tutup detail"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <dl>
+                  <div><dt>Nomor reservasi</dt><dd>{reservation.id}</dd></div>
+                  <div><dt>Nama pasien</dt><dd>{patient?.name || '-'}</dd></div>
+                  <div><dt>NIK</dt><dd>{patient?.nik || '-'}</dd></div>
+                  <div><dt>Nomor telepon</dt><dd>{patient?.phone || '-'}</dd></div>
+                  <div><dt>Layanan</dt><dd>{service?.name || '-'}</dd></div>
+                  <div><dt>Dokter</dt><dd>{doctor?.name || '-'}</dd></div>
+                  <div><dt>Tanggal kunjungan</dt><dd>{formatDate(schedule?.date)}</dd></div>
+                  <div><dt>Shift</dt><dd>{schedule?.shift || '-'}</dd></div>
+                  <div><dt>Jenis kunjungan</dt><dd>{reservation.visitType === 'kontrol' ? 'Kontrol' : 'Pasien baru'}</dd></div>
+                  <div><dt>Nomor antrean</dt><dd>{reservation.queueNumber ? `A${String(reservation.queueNumber).padStart(3, '0')}` : '-'}</dd></div>
+                  <div><dt>Status reservasi</dt><dd>{statusLabels[reservation.status] || reservation.status}</dd></div>
+                  <div><dt>Dibuat pada</dt><dd>{reservation.createdAt ? new Date(reservation.createdAt).toLocaleString('id-ID') : '-'}</dd></div>
+                </dl>
+
+                <button
+                  type="button"
+                  className="button button-dark"
+                  onClick={() => setSelectedReservation(null)}
+                >
+                  Tutup
+                </button>
+              </section>
+            </div>
+          )
+        })()}
+      </main>
+    </FrontlineShell>
+  )
+}
 
 function FrontlineLogin({ onBack, onSuccess }) {
   const [username, setUsername] = useState('')
@@ -386,26 +695,14 @@ function FrontlineLogin({ onBack, onSuccess }) {
 function FrontlineDashboard({ onHome, onReservations, onSchedules, onQueues, onLogout, onNavigate }) {
   return (
     <FrontlineShell active="dashboard" onLogout={onLogout} onNavigate={onNavigate}>
-    <main className="service-page frontline-dashboard-page">
-      <header className="service-page-header"><button className="back-button" onClick={onHome}>Kembali</button><span>Dashboard Frontline</span><button className="logout-button" onClick={onLogout}>Keluar</button></header>
-      <section className="frontline-dashboard-content">
-        <div className="eyebrow"><span /> AREA OPERASIONAL</div>
-        <h1>Dashboard <em>Frontline</em></h1>
-        <p className="service-page-intro">Pilih pekerjaan yang ingin Anda lakukan.</p>
-        <div className="frontline-dashboard-grid">
-          <button className="frontline-dashboard-card" onClick={onReservations}><span className="frontline-card-icon">R</span><strong>Daftar Reservasi</strong><small>Lihat dan cari reservasi pasien.</small></button>
-          <button className="frontline-dashboard-card" onClick={onQueues}><span className="frontline-card-icon">A</span><strong>Manajemen Antrean</strong><small>Lihat antrean berdasarkan dokter, tanggal, dan shift.</small></button>
-          <button className="frontline-dashboard-card" onClick={onSchedules}><span className="frontline-card-icon">J</span><strong>Manajemen Jadwal Dokter</strong><small>Tambahkan dan lihat jadwal dokter.</small></button>
-        </div>
-      </section>
-    </main>
+      <main className="service-page frontline-dashboard-page">
+        <section className="frontline-dashboard-content">
+          <h1>Hallo, Selamat Datang!</h1>
+          <p>Berikut ringkasan aktivitas klinik hari ini</p>
+        </section>
+      </main>
     </FrontlineShell>
   )
-}
-
-function FrontlineShell({ active, onLogout, onNavigate, children }) {
-  const [scheduleOpen, setScheduleOpen] = useState(active === 'schedules' || active === 'reservations')
-  return <div className="frontline-shell"><aside className="frontline-sidebar"><a className="frontline-brand" href="/frontline/dashboard" onClick={(event) => { event.preventDefault(); onNavigate('frontlineDashboard') }}><span className="frontline-brand-mark">✦</span><span><strong>MBA</strong><small>DENTALCARE</small></span></a><nav aria-label="Navigasi Frontline"><a className={active === 'dashboard' ? 'is-active' : ''} href="/frontline/dashboard" onClick={(event) => { event.preventDefault(); onNavigate('frontlineDashboard') }}><span>▦</span>Dashboard</a><a className={active === 'queues' ? 'is-active' : ''} href="/frontline/queues" onClick={(event) => { event.preventDefault(); onNavigate('queues') }}><span>☷</span>Daftar Antrean</a><button className="frontline-nav-group" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen((open) => !open)}><span>▤</span>Manajemen Jadwal <b>{scheduleOpen ? '⌄' : '›'}</b></button>{scheduleOpen && <div className="frontline-subnav"><a href="/frontline/schedules" onClick={(event) => { event.preventDefault(); onNavigate('scheduleManagement') }}>Jadwal Dokter</a><a href="/frontline/reservations" onClick={(event) => { event.preventDefault(); onNavigate('reservations') }}>Reservasi</a></div>}</nav><button className="frontline-logout" onClick={onLogout}>Keluar</button></aside><div className="frontline-main"><header className="frontline-topbar"><strong>MBA Dentalcare</strong></header>{children}</div></div>
 }
 
 function RegisteredQueueView({ onBack }) {
@@ -504,7 +801,7 @@ function RegisteredQueueView({ onBack }) {
           {doctorFilter && dateFilter && !currentLoading && currentError && <p className="reservation-error" role="alert">{currentError}</p>}
           {doctorFilter && dateFilter && !currentLoading && !currentError && currentQueueNumbers.length === 0 && <p>Belum ada antrean yang sedang dilayani untuk dokter dan tanggal ini.</p>}
           {doctorFilter && dateFilter && !currentError && currentQueueNumbers.length > 0 && <div className="current-queue-numbers">{currentQueueNumbers.map((number, index) => <strong className="current-queue-number" key={`${number}-${index}`}>A{String(number).padStart(3, '0')}</strong>)}</div>}
-          {doctorFilter && dateFilter && <small className="current-queue-context">{doctors.find(([id]) => id === doctorFilter)?.[1]} · {formatClinicDate(dateFilter)} · diperbarui otomatis setiap 5 detik</small>}
+          {doctorFilter && dateFilter && <small className="current-queue-context">{doctors.find(([id]) => id === doctorFilter)?.[1]} � {formatClinicDate(dateFilter)} � diperbarui otomatis setiap 5 detik</small>}
         </section>
         {loading && <p className="reservation-message" role="status">Memuat informasi antrean...</p>}
         {!loading && error && <p className="reservation-message reservation-error" role="alert">{error}</p>}
@@ -526,7 +823,12 @@ const FRONTLINE_PATHS = {
   scheduleManagement: '/frontline/schedules',
 }
 
-function QueueManagement({ onBack, onLogout, onNavigate }) {
+const FRONTLINE_QUEUE_STATUS_TRANSITIONS = {
+  waiting: ['present', 'late'], present: ['in_progress'], called: ['in_progress', 'late'],
+  in_progress: ['completed'], late: ['present'], completed: [], cancelled: [],
+}
+
+function QueueManagement({ onLogout, onNavigate }) {
   const [doctors, setDoctors] = useState([])
   const [doctorId, setDoctorId] = useState('')
   const [date, setDate] = useState('')
@@ -534,17 +836,20 @@ function QueueManagement({ onBack, onLogout, onNavigate }) {
   const [queues, setQueues] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [queueAction, setQueueAction] = useState(null)
   const [queueSearch, setQueueSearch] = useState('')
+  const [selectedQueue, setSelectedQueue] = useState(null)
+  const [patientDetails, setPatientDetails] = useState(null)
+  const [detailsLoading, setDetailsLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const [selectedStatus, setSelectedStatus] = useState('')
+  const [statusSaving, setStatusSaving] = useState(false)
+  const [statusError, setStatusError] = useState('')
   const queueRequestsInFlight = useRef(new Set())
 
   useEffect(() => {
     const controller = new AbortController()
     getApiData('doctors', { signal: controller.signal })
-      .then((data) => {
-        if (!Array.isArray(data)) throw new Error('Format data dokter tidak sesuai.')
-        if (!controller.signal.aborted) setDoctors(data.filter((doctor) => doctor.isActive !== false))
-      })
+      .then((data) => { if (!Array.isArray(data)) throw new Error('Format data dokter tidak sesuai.'); if (!controller.signal.aborted) setDoctors(data) })
       .catch(() => { if (!controller.signal.aborted) setError('Daftar dokter gagal dimuat.') })
     return () => controller.abort()
   }, [])
@@ -555,69 +860,68 @@ function QueueManagement({ onBack, onLogout, onNavigate }) {
     if (doctorId) params.set('doctorId', doctorId)
     if (date) params.set('date', date)
     if (shift) params.set('shift', shift)
-    setLoading(true)
-    setError('')
     getApiData(`queues${params.size ? `?${params.toString()}` : ''}`, { signal: controller.signal })
-      .then((data) => {
-        if (!Array.isArray(data)) throw new Error('Format data antrean tidak sesuai.')
-        if (!controller.signal.aborted) setQueues(data)
-      })
+      .then((data) => { if (!Array.isArray(data)) throw new Error('Format data antrean tidak sesuai.'); if (!controller.signal.aborted) setQueues(data) })
       .catch(() => { if (!controller.signal.aborted) setError('Daftar antrean gagal dimuat. Periksa koneksi server, lalu coba lagi.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [doctorId, date, shift])
 
-  const statusLabels = { waiting: 'Menunggu', present: 'Hadir', called: 'Dipanggil', in_progress: 'Sedang dilayani', completed: 'Selesai', cancelled: 'Dibatalkan' }
-  const normalizedQueueSearch = queueSearch.trim().toLocaleLowerCase('id')
-  const filteredQueues = queues.filter((queue) => {
-    const queueNumber = String(queue.queueNumber ?? '')
-    const displayQueueNumber = `A${queueNumber.padStart(3, '0')}`
-    const patientNik = queue.nik ?? queue.patientNik ?? queue.patient?.nik ?? ''
-    return [queueNumber, displayQueueNumber, queue.patientName, patientNik]
-      .some((value) => String(value ?? '').toLocaleLowerCase('id').includes(normalizedQueueSearch))
-  })
+  function updateQueueFilter(setter, value) { setLoading(true); setError(''); setter(value) }
 
-  async function handleQueueStatusChange(queue, nextStatus) {
-    const expectedStatus = { present: 'waiting', in_progress: 'called', completed: 'in_progress' }[nextStatus]
-    if (queue.status !== expectedStatus || queueRequestsInFlight.current.size > 0 || queueRequestsInFlight.current.has(queue.queueId)) return
-    queueRequestsInFlight.current.add(queue.queueId)
-    setQueueAction({ queueId: queue.queueId, type: 'loading', message: 'Menyimpan status antrean...' })
+  const statusLabels = { waiting: 'Menunggu', present: 'Hadir', called: 'Dipanggil', in_progress: 'Dilayani', completed: 'Selesai', cancelled: 'Dibatalkan', late: 'Terlambat' }
+  const statusOptions = [{ value: 'present', label: 'Hadir' }, { value: 'in_progress', label: 'Dilayani' }, { value: 'completed', label: 'Selesai' }, { value: 'late', label: 'Terlambat' }]
+  const allowedStatusOptions = statusOptions.filter((option) => FRONTLINE_QUEUE_STATUS_TRANSITIONS[selectedQueue?.status]?.includes(option.value))
+  const normalizedQueueSearch = queueSearch.trim().toLocaleLowerCase('id')
+  const filteredQueues = queues.filter((queue) => String(queue.patientName || '').toLocaleLowerCase('id').includes(normalizedQueueSearch))
+  const doctorById = new Map(doctors.map((doctor) => [doctor.id, doctor]))
+
+  async function openQueueDetails(queue) {
+    setSelectedQueue(queue); setSelectedStatus(queue.status); setPatientDetails(null); setDetailError(''); setStatusError(''); setDetailsLoading(true)
     try {
-      const updated = await patchApiData(`queues/${encodeURIComponent(queue.queueId)}/status`, { status: nextStatus })
-      if (updated.id !== queue.queueId || updated.status !== nextStatus) throw new Error('Status antrean tidak terkonfirmasi oleh server.')
-      setQueues((current) => current.map((item) => item.queueId === queue.queueId ? { ...item, status: updated.status } : item))
-      const successMessage = { present: 'Pasien berhasil ditandai hadir.', in_progress: 'Pasien berhasil ditandai sedang dilayani.', completed: 'Pelayanan pasien berhasil ditandai selesai.' }[nextStatus]
-      setQueueAction({ queueId: queue.queueId, type: 'success', message: successMessage })
-    } catch (requestError) {
-      setQueueAction({ queueId: queue.queueId, type: 'error', message: requestError.message || 'Status antrean gagal disimpan. Silakan coba lagi.' })
-    } finally {
-      queueRequestsInFlight.current.delete(queue.queueId)
-    }
+      const [reservations, patients, services, schedules] = await Promise.all([getApiData('reservations'), getApiData('patients'), getApiData('services'), getApiData('schedules')])
+      const reservation = reservations.find((item) => item.id === queue.reservationId)
+      setPatientDetails({ patient: patients.find((item) => item.id === reservation?.patientId), schedule: schedules.find((item) => item.id === reservation?.scheduleId), service: services.find((item) => item.id === reservation?.serviceId) })
+    } catch { setDetailError('Detail pasien gagal dimuat. Silakan tutup lalu coba lagi.') }
+    finally { setDetailsLoading(false) }
   }
 
+  async function saveQueueStatus() {
+    if (!selectedQueue || !FRONTLINE_QUEUE_STATUS_TRANSITIONS[selectedQueue.status]?.includes(selectedStatus)) return
+    if (queueRequestsInFlight.current.has(selectedQueue.queueId)) return
+    queueRequestsInFlight.current.add(selectedQueue.queueId); setStatusSaving(true); setStatusError('')
+    try {
+      const updated = await patchApiData(`queues/${encodeURIComponent(selectedQueue.queueId)}/status`, { status: selectedStatus })
+      if (updated.id !== selectedQueue.queueId || updated.status !== selectedStatus) throw new Error('Status antrean tidak terkonfirmasi oleh server.')
+      setQueues((current) => current.map((item) => item.queueId === selectedQueue.queueId ? { ...item, status: updated.status } : item))
+      setSelectedQueue((current) => ({ ...current, status: updated.status }))
+    } catch (requestError) {
+      setStatusError(requestError.status === 400 && /transisi status/i.test(requestError.message)
+        ? 'Perubahan dari ' + (statusLabels[selectedQueue.status] || selectedQueue.status) + ' ke ' + (statusLabels[selectedStatus] || selectedStatus) + ' tidak diizinkan. Pilih status berikutnya yang tersedia.'
+        : requestError.message || 'Status gagal disimpan. Silakan coba lagi.')
+    } finally { queueRequestsInFlight.current.delete(selectedQueue.queueId); setStatusSaving(false) }
+  }
+
+  const formatDate = (value) => value ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(new Date(`${value}T00:00:00Z`)) : '-'
   return (
-    <FrontlineShell active="queues" onLogout={onLogout} onNavigate={onNavigate}><main className="service-page reservation-page queue-management-page">
-      <header className="service-page-header"><button className="back-button" onClick={onBack} aria-label="Kembali ke dashboard">←</button><span>Manajemen Antrean</span><button className="logout-button" onClick={onLogout}>Keluar</button></header>
-      <section className="reservation-content">
-        <div className="frontline-breadcrumb">Frontline <span>/</span> Daftar Antrean</div>
-        <h1>Daftar Antrean</h1>
-        <label className="queue-search"><span>⌕</span><input type="search" value={queueSearch} onChange={(event) => setQueueSearch(event.target.value)} placeholder="Cari antrean..." /></label>
-        <div className="reservation-filters queue-filters">
-          <label className="reservation-filter">Dokter<select value={doctorId} onChange={(event) => setDoctorId(event.target.value)}><option value="">Semua dokter</option>{doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}</select></label>
-          <label className="reservation-filter">Tanggal pelayanan<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-          <label className="reservation-filter">Shift<select value={shift} onChange={(event) => setShift(event.target.value)}><option value="">Semua shift</option><option value="pagi">Pagi</option><option value="siang">Siang</option></select></label>
-          {(doctorId || date || shift) && <button className="clear-reservation-filters" type="button" onClick={() => { setDoctorId(''); setDate(''); setShift('') }}>Hapus filter</button>}
+    <FrontlineShell active="queues" onLogout={onLogout} onNavigate={onNavigate}>
+      <main className="service-page reservation-page queue-management-page"><section className="reservation-content queue-content">
+        <div className="frontline-breadcrumb">Frontline <span>/</span> Daftar Antrean</div><h1>Daftar Antrean</h1>
+        <div className="reservation-filters queue-filters queue-filter-bar">
+          <label className="reservation-filter">Tanggal pelayanan<input type="date" value={date} onChange={(event) => updateQueueFilter(setDate, event.target.value)} /></label>
+          <label className="reservation-filter">Dokter<select value={doctorId} onChange={(event) => updateQueueFilter(setDoctorId, event.target.value)}><option value="">Semua dokter</option>{doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}</select></label>
+          <label className="reservation-filter">Shift<select value={shift} onChange={(event) => updateQueueFilter(setShift, event.target.value)}><option value="">Semua shift</option><option value="pagi">Pagi</option><option value="siang">Siang</option></select></label>
+          <label className="reservation-filter queue-patient-search">Cari pasien<input type="search" value={queueSearch} onChange={(event) => setQueueSearch(event.target.value)} placeholder="Cari nama pasien..." /></label>
         </div>
-        {loading && <p className="reservation-message" role="status">Memuat daftar antrean...</p>}
-        {!loading && error && <p className="reservation-message reservation-error" role="alert">{error}</p>}
-        {!loading && !error && queues.length === 0 && <p className="reservation-message">Belum ada antrean yang sesuai dengan filter.</p>}
-        {!loading && !error && queues.length > 0 && filteredQueues.length === 0 && <p className="reservation-message">Data antrean tidak ditemukan</p>}
-        {!loading && !error && filteredQueues.length > 0 && <div className="reservation-table-wrap"><table className="reservation-table queue-table"><thead><tr><th>Nomor Antrean</th><th>Nama Pasien</th><th>Tanggal Pelayanan</th><th>Shift</th><th>Status Antrean</th><th>Aksi</th></tr></thead><tbody>{filteredQueues.map((queue) => { const action = queueAction?.queueId === queue.queueId ? queueAction : null; const saving = queueAction?.type === 'loading'; return <tr key={queue.queueId}><td>A{String(queue.queueNumber).padStart(3, '0')}</td><td>{queue.patientName || 'Data pasien tidak ditemukan'}</td><td>{formatClinicDate(queue.date)}</td><td>{queue.shift === 'pagi' ? 'Pagi' : queue.shift === 'siang' ? 'Siang' : queue.shift || '—'}</td><td><span className="reservation-status">{statusLabels[queue.status] || queue.status}</span>{action && <small className={`queue-action-feedback is-${action.type}`} role={action.type === 'error' ? 'alert' : 'status'}>{action.message}</small>}</td><td>{queue.status === 'waiting' && <button className="queue-present-button" type="button" onClick={() => handleQueueStatusChange(queue, 'present')} disabled={saving}>{saving && action?.queueId === queue.queueId ? 'Menyimpan...' : 'Tandai Hadir'}</button>}{queue.status === 'called' && <button className="queue-present-button" type="button" onClick={() => handleQueueStatusChange(queue, 'in_progress')} disabled={saving}>{saving && action?.queueId === queue.queueId ? 'Menyimpan...' : 'Tandai Dilayani'}</button>}{queue.status === 'in_progress' && <button className="queue-present-button" type="button" onClick={() => handleQueueStatusChange(queue, 'completed')} disabled={saving}>{saving && action?.queueId === queue.queueId ? 'Menyimpan...' : 'Tandai Selesai'}</button>}</td></tr> })}</tbody></table></div>}
+        {loading && <p className="reservation-message" role="status">Memuat daftar antrean...</p>}{!loading && error && <p className="reservation-message reservation-error" role="alert">{error}</p>}
+        {!loading && !error && filteredQueues.length === 0 && <p className="reservation-message queue-empty-state">{queues.length ? 'Tidak ada antrean yang sesuai dengan filter.' : 'Belum ada data antrean.'}</p>}
+        {!loading && !error && filteredQueues.length > 0 && <div className="reservation-table-wrap queue-table-wrap"><table className="reservation-table queue-table"><thead><tr><th>No. Antrean</th><th>Tanggal</th><th>Pasien</th><th>Dokter</th><th>Layanan</th><th>Shift</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{filteredQueues.map((queue) => <tr key={queue.queueId}><td>A{String(queue.queueNumber).padStart(3, '0')}</td><td>{formatDate(queue.date)}</td><td>{queue.patientName || 'Data pasien tidak ditemukan'}</td><td>{doctorById.get(queue.doctorId)?.name || '-'}</td><td>{queue.serviceName || '-'}</td><td>{queue.shift === 'pagi' ? 'Pagi' : queue.shift === 'siang' ? 'Siang' : queue.shift || '-'}</td><td><span className={`reservation-status queue-status status-${queue.status}`}>{statusLabels[queue.status] || queue.status}</span></td><td><button className="reservation-detail-button" type="button" onClick={() => openQueueDetails(queue)}>Detail</button></td></tr>)}</tbody></table></div>}
       </section>
-    </main></FrontlineShell>
+      {selectedQueue && <div className="queue-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedQueue(null) }}><section className="queue-detail-modal" role="dialog" aria-modal="true" aria-labelledby="queue-detail-title"><header className="queue-modal-header"><h2 id="queue-detail-title">Detail Pasien</h2><button type="button" className="reservation-detail-close" onClick={() => setSelectedQueue(null)} aria-label="Tutup detail">x</button></header>{detailsLoading && <p className="reservation-message" role="status">Memuat detail pasien...</p>}{detailError && <p className="reservation-message reservation-error" role="alert">{detailError}</p>}{!detailsLoading && patientDetails && <><dl className="queue-detail-list"><div><dt>Nama pasien</dt><dd>{patientDetails.patient?.name || selectedQueue.patientName || '-'}</dd></div><div><dt>NIK</dt><dd>{patientDetails.patient?.nik || '-'}</dd></div><div><dt>Nomor telepon</dt><dd>{patientDetails.patient?.phone || '-'}</dd></div><div><dt>Tanggal reservasi</dt><dd>{formatDate(patientDetails.schedule?.date || selectedQueue.date)}</dd></div><div><dt>Shift</dt><dd>{selectedQueue.shift || '-'}</dd></div><div><dt>Dokter</dt><dd>{doctorById.get(selectedQueue.doctorId)?.name || '-'}</dd></div><div><dt>Layanan</dt><dd>{patientDetails.service?.name || '-'}</dd></div><div><dt>Status antrean</dt><dd>{statusLabels[selectedQueue.status] || selectedQueue.status}</dd></div></dl><label className="queue-status-edit">Status antrean<select value={selectedStatus} onChange={(event) => { setSelectedStatus(event.target.value); setStatusError('') }} disabled={statusSaving}><option value={selectedQueue.status}>{statusLabels[selectedQueue.status] || selectedQueue.status}</option>{allowedStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>{statusError && <p className="form-error" role="alert">{statusError}</p>}<footer className="queue-modal-actions"><button type="button" className="queue-cancel-button" onClick={() => setSelectedQueue(null)} disabled={statusSaving}>Batalkan</button><button type="button" className="queue-save-button" onClick={saveQueueStatus} disabled={statusSaving || selectedStatus === selectedQueue.status}>{statusSaving ? 'Menyimpan...' : 'Simpan Perubahan'}</button></footer></>}</section></div>}
+      </main>
+    </FrontlineShell>
   )
 }
-
 function pageFromPath(pathname) {
   const match = Object.entries(FRONTLINE_PATHS).find(([, path]) => path === pathname)
   return match?.[0] || 'home'
@@ -640,6 +944,7 @@ function App() {
   const [selectedService, setSelectedService] = useState(null)
   const [selectedDoctor, setSelectedDoctor] = useState(null)
   const [schedules, setSchedules] = useState([])
+  const [weeklySchedules, setWeeklySchedules] = useState([])
   const [selectedSchedule, setSelectedSchedule] = useState(null)
   const [schedulesLoading, setSchedulesLoading] = useState(false)
   const [schedulesError, setSchedulesError] = useState('')
@@ -693,7 +998,7 @@ function App() {
       .then(setServices)
       .catch(() => setServicesError('Layanan gagal dimuat. Silakan muat ulang halaman.'))
       .finally(() => setServicesLoading(false))
-    getApiData('doctors')
+    getApiData('doctors?branchId=gunung-anyar')
       .then(setDoctors)
       .catch(() => setDoctorsError('Dokter gagal dimuat. Silakan muat ulang halaman.'))
       .finally(() => setDoctorsLoading(false))
@@ -708,6 +1013,9 @@ function App() {
       ? `schedules/availability?${query.toString()}&date=${encodeURIComponent(visitDate)}`
       : `schedules?${query.toString()}`
 
+    getApiData("schedules/weekly?" + query.toString(), { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setWeeklySchedules(data.filter((item) => item.doctorId === selectedDoctor.id)) })
+      .catch(() => { if (!controller.signal.aborted) setSchedulesError('Pola jadwal dokter gagal dimuat. Silakan coba lagi.') })
     getApiData(endpoint, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return
@@ -829,7 +1137,7 @@ function App() {
       return
     }
     if (!/^08\d{8,11}$/.test(patient.phone)) {
-      setReservationError('Nomor telepon harus diawali 08 dan terdiri dari 10–13 digit.')
+      setReservationError('Nomor telepon harus diawali 08 dan terdiri dari 10�13 digit.')
       return
     }
     if (!['baru', 'kontrol'].includes(visitType)) {
@@ -946,20 +1254,26 @@ function App() {
 
   if (page === 'services') return (
     <main className="service-page">
-      <header className="service-page-header"><button className="back-button" onClick={() => setPage('home')}>←</button><span>Pilih Layanan</span><span className="step-count">01 / 04</span></header>
-      <section className="service-page-content service-choice-content"><label>Jenis kunjungan<select value={visitType} onChange={(event) => { setVisitType(event.target.value); setPatientId(''); setSelectedDoctor(null) }}><option value="baru">Pasien baru</option><option value="kontrol">Kontrol</option></select></label><div className="booking-service-list">{serviceListStatus}{!servicesLoading && !servicesError && services.map((service, index) => <button className="booking-service-card" key={service.id} onClick={() => { setSelectedService(service); setSelectedDoctor(null); setSchedules([]); setSelectedSchedule(null); setSelectedTime(''); setVisitDate(''); setSchedulesError(''); setSchedulesLoading(false); setPage(visitType === 'kontrol' ? 'controlLookup' : 'doctors') }}><span className="booking-service-icon">{serviceIcons[index % serviceIcons.length]}</span><span className="booking-service-copy"><strong>{service.name}</strong><small>{service.description}</small></span><span className="booking-service-arrow">→</span></button>)}</div></section>
+      <header className="service-page-header"><button className="back-button" onClick={() => setPage('home')}>?</button><span>Pilih Layanan</span><span className="step-count">01 / 04</span></header>
+      <section className="service-page-content service-choice-content"><label>Jenis kunjungan<select value={visitType} onChange={(event) => { setVisitType(event.target.value); setPatientId(''); setSelectedDoctor(null) }}><option value="baru">Pasien baru</option><option value="kontrol">Kontrol</option></select></label><div className="booking-service-list">{serviceListStatus}{!servicesLoading && !servicesError && services.map((service, index) => <button className="booking-service-card" key={service.id} onClick={() => { setSelectedService(service); setSelectedDoctor(null); setSchedules([]); setSelectedSchedule(null); setSelectedTime(''); setVisitDate(''); setSchedulesError(''); setSchedulesLoading(false); setPage(visitType === 'kontrol' ? 'controlLookup' : 'doctors') }}><span className="booking-service-icon">
+  {(() => {
+    const Icon = serviceIcons[index % serviceIcons.length]
+    return <Icon size={24} strokeWidth={1.7} />
+  })()}
+</span><span className="booking-service-copy"><strong>{service.name}</strong><small>{service.description}</small></span><span className="booking-service-arrow">?</span></button>)}</div></section>
     </main>
   )
-  if (page === 'controlLookup') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={() => setPage('services')}>←</button><span>Data Kunjungan Kontrol</span><span className="step-count">02 / 04</span></header><section className="service-page-content"><div className="eyebrow"><span /> VERIFIKASI PASIEN</div><h1>Temukan data<br /><em>perawatan Anda.</em></h1><p className="service-page-intro">Masukkan NIK dan nama lengkap sesuai data yang tersimpan.</p><form className="reservation-form" onSubmit={handleControlLookup}><label>NIK<input required inputMode="numeric" pattern="[0-9]{16}" maxLength="16" value={controlLookup.nik} onChange={(event) => setControlLookup({ ...controlLookup, nik: event.target.value })} /></label><label>Nama lengkap<input required value={controlLookup.name} onChange={(event) => setControlLookup({ ...controlLookup, name: event.target.value })} /></label>{controlLookupError && <p className="form-error" role="alert">{controlLookupError}</p>}<button className="button button-dark continue-button" disabled={controlLookupLoading}>{controlLookupLoading ? 'Mencari...' : 'Cari Data Pasien'} <span>→</span></button></form></section>{identityMismatchOpen && <IdentityMismatchDialog onClose={() => setIdentityMismatchOpen(false)} />}</main>
-  if (page === 'previousDoctor') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={() => setPage('controlLookup')}>←</button><span>Dokter Kontrol</span><span className="step-count">02 / 04</span></header><section className="service-page-content"><div className="eyebrow"><span /> INFORMASI PERAWATAN SEBELUMNYA</div><h1>Kontrol dengan<br /><em>dokter yang sama.</em></h1><article className="booking-service-card" aria-label="Dokter kontrol"><span className="doctor-avatar">{selectedDoctor?.name?.split(' ').slice(-2).map((part) => part[0]).join('').toUpperCase()}</span><span className="booking-service-copy"><strong>{selectedDoctor?.name}</strong><small>{selectedDoctor?.specialty}</small></span><span className="booking-service-arrow">✓</span></article><p className="service-page-intro">Dokter kontrol ditentukan dari reservasi sebelumnya. Jika perlu diganti, silakan hubungi Frontline.</p><button className="button button-dark continue-button" onClick={() => setPage('schedule')}>Lihat Jadwal <span>→</span></button></section></main>
-  if (page === 'doctors') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={() => setPage('services')}>←</button><span>Pilih Dokter</span><span className="step-count">02 / 04</span></header><section className="service-page-content"><div className="eyebrow"><span /> DOKTER KAMI</div><h1>Temukan dokter<br /><em>pilihan Anda.</em></h1><p className="service-page-intro">Pilih dokter untuk melanjutkan reservasi.</p><div className="booking-service-list">{doctorListStatus}{!doctorsLoading && !doctorsError && doctors.map((doctor)=><button className="booking-service-card" key={doctor.id} onClick={()=>{if(selectedDoctor?.id!==doctor.id){setSelectedDoctor(doctor);setSchedules([]);setSelectedSchedule(null);setSelectedTime('');setSchedulesError('');setSchedulesLoading(true)}setPage('schedule')}}><span className="doctor-avatar">{doctor.name.split(' ').slice(-2).map((part)=>part[0]).join('').toUpperCase()}</span><span className="booking-service-copy"><strong>{doctor.name}</strong><small>{doctor.specialty}</small></span><span className="booking-service-arrow">→</span></button>)}</div></section></main>
+  if (page === 'controlLookup') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={() => setPage('services')}>?</button><span>Data Kunjungan Kontrol</span><span className="step-count">02 / 04</span></header><section className="service-page-content"><div className="eyebrow"><span /> VERIFIKASI PASIEN</div><h1>Temukan data<br /><em>perawatan Anda.</em></h1><p className="service-page-intro">Masukkan NIK dan nama lengkap sesuai data yang tersimpan.</p><form className="reservation-form" onSubmit={handleControlLookup}><label>NIK<input required inputMode="numeric" pattern="[0-9]{16}" maxLength="16" value={controlLookup.nik} onChange={(event) => setControlLookup({ ...controlLookup, nik: event.target.value })} /></label><label>Nama lengkap<input required value={controlLookup.name} onChange={(event) => setControlLookup({ ...controlLookup, name: event.target.value })} /></label>{controlLookupError && <p className="form-error" role="alert">{controlLookupError}</p>}<button className="button button-dark continue-button" disabled={controlLookupLoading}>{controlLookupLoading ? 'Mencari...' : 'Cari Data Pasien'} <span>?</span></button></form></section>{identityMismatchOpen && <IdentityMismatchDialog onClose={() => setIdentityMismatchOpen(false)} />}</main>
+  if (page === 'previousDoctor') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={() => setPage('controlLookup')}>?</button><span>Dokter Kontrol</span><span className="step-count">02 / 04</span></header><section className="service-page-content"><div className="eyebrow"><span /> INFORMASI PERAWATAN SEBELUMNYA</div><h1>Kontrol dengan<br /><em>dokter yang sama.</em></h1><article className="booking-service-card" aria-label="Dokter kontrol"><span className="doctor-avatar">{selectedDoctor?.name?.split(' ').slice(-2).map((part) => part[0]).join('').toUpperCase()}</span><span className="booking-service-copy"><strong>{selectedDoctor?.name}</strong><small>{selectedDoctor?.specialty}</small></span><span className="booking-service-arrow">?</span></article><p className="service-page-intro">Dokter kontrol ditentukan dari reservasi sebelumnya. Jika perlu diganti, silakan hubungi Frontline.</p><button className="button button-dark continue-button" onClick={() => setPage('schedule')}>Lihat Jadwal <span>?</span></button></section></main>
+  if (page === 'doctors') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={() => setPage('services')}>?</button><span>Pilih Dokter</span><span className="step-count">02 / 04</span></header><section className="service-page-content"><div className="eyebrow"><span /> DOKTER KAMI</div><h1>Temukan dokter<br /><em>pilihan Anda.</em></h1><p className="service-page-intro">Pilih dokter untuk melanjutkan reservasi.</p><div className="booking-service-list">{doctorListStatus}{!doctorsLoading && !doctorsError && doctors.map((doctor)=><button className="booking-service-card" key={doctor.id} onClick={()=>{if(selectedDoctor?.id!==doctor.id){setSelectedDoctor(doctor);setSchedules([]);setWeeklySchedules([]);setSelectedSchedule(null);setSelectedTime('');setSchedulesError('');setSchedulesLoading(true)}setPage('schedule')}}><span className="doctor-avatar">{doctor.name.split(' ').slice(-2).map((part)=>part[0]).join('').toUpperCase()}</span><span className="booking-service-copy"><strong>{doctor.name}</strong>{doctor.specialty && <small>{doctor.specialty}</small>}</span><span className="booking-service-arrow">?</span></button>)}</div></section></main>
   if (page === 'schedule') return (
     <main className="service-page">
-      <header className="service-page-header"><button className="back-button" onClick={() => setPage(visitType === 'kontrol' ? 'previousDoctor' : 'doctors')}>←</button><span>{visitType === 'kontrol' ? 'Jadwal Dokter Kontrol' : 'Pilih Jadwal'}</span><span className="step-count">03 / 04</span></header>
+      <header className="service-page-header"><button className="back-button" onClick={() => setPage(visitType === 'kontrol' ? 'previousDoctor' : 'doctors')}>?</button><span>{visitType === 'kontrol' ? 'Jadwal Dokter Kontrol' : 'Pilih Jadwal'}</span><span className="step-count">03 / 04</span></header>
       <section className="service-page-content">
         <div className="eyebrow"><span /> JADWAL KUNJUNGAN</div>
         <h1>Kapan Anda<br /><em>ingin berkunjung?</em></h1>
         <p className="service-page-intro">Pilih tanggal dan waktu yang tersedia.</p>
+        <section className="patient-weekly-pattern" aria-label={"Pola praktik mingguan " + (selectedDoctor?.name || 'dokter')}><h2>Pola Praktik Mingguan &mdash; {selectedDoctor?.name}</h2><p>Pola ini adalah informasi hari praktik. Slot reservasi tersedia setelah jadwal bertanggal diterbitkan.</p>{weeklySchedules.length > 0 ? <ul>{weeklySchedules.map((item) => <li key={item.weekday + '-' + item.shift}><strong>{['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'][item.weekday]}</strong><span>{item.shift === 'pagi' ? 'Pagi' : 'Siang'} &middot; {item.startTime}&ndash;{item.endTime}</span></li>)}</ul> : <p>Dokter ini belum memiliki pola praktik mingguan.</p>}</section>
         <label className="date-label" htmlFor="visit-date">Tanggal kunjungan</label>
         <input className="date-input" id="visit-date" type="date" min={bookingToday} max={bookingLastDate} required value={visitDate} onChange={(event) => { setVisitDate(event.target.value); setSchedules([]); setSelectedSchedule(null); setSelectedTime(''); setSchedulesError(''); setSchedulesLoading(true) }} />
         <p className="schedule-date-note">Jadwal yang dapat dipilih tersedia hari ini hingga {formatClinicDate(bookingLastDate)}.</p>
@@ -970,15 +1284,15 @@ function App() {
           {!schedulesLoading && !schedulesError && !visitDate && visibleSchedules.length === 0 && <p>Pilih tanggal untuk melihat jadwal tersedia.</p>}
           {!schedulesLoading && !schedulesError && visitDate && visibleSchedules.length === 0 && <p>Tidak ada jadwal tersedia untuk dokter dan tanggal ini.</p>}
           {!schedulesLoading && !schedulesError && visibleSchedules.map((schedule) => {
-            const time = `${schedule.startTime}–${schedule.endTime}`
+            const time = `${schedule.startTime}�${schedule.endTime}`
             return <button type="button" key={schedule.id} disabled={!visitDate} aria-pressed={selectedSchedule?.id === schedule.id} className={selectedSchedule?.id === schedule.id ? 'time-option selected' : 'time-option'} onClick={() => { setSelectedSchedule(schedule); setSelectedTime(schedule.id) }}>{time}</button>
           })}
         </div>
-        <button className="button button-dark continue-button" disabled={!visitDate || !selectedTime || selectedSchedule?.doctorId !== selectedDoctor?.id} onClick={() => setPage('form')}>Lanjutkan <span>→</span></button>
+        <button className="button button-dark continue-button" disabled={!visitDate || !selectedTime || selectedSchedule?.doctorId !== selectedDoctor?.id} onClick={() => setPage('form')}>Lanjutkan <span>?</span></button>
       </section>
     </main>
   )
-  if (page === 'form') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={()=>setPage('schedule')}>←</button><span>Form Reservasi</span><span className="step-count">04 / 05</span></header><section className="service-page-content"><div className="eyebrow"><span /> DETAIL PASIEN</div><h1>Lengkapi data<br /><em>kunjungan Anda.</em></h1><p className="service-page-intro">Kami akan menghubungi Anda untuk konfirmasi reservasi.</p><form className="reservation-form" onSubmit={handlePrepareReservationReview}>
+  if (page === 'form') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={()=>setPage('schedule')}>?</button><span>Form Reservasi</span><span className="step-count">04 / 05</span></header><section className="service-page-content"><div className="eyebrow"><span /> DETAIL PASIEN</div><h1>Lengkapi data<br /><em>kunjungan Anda.</em></h1><p className="service-page-intro">Kami akan menghubungi Anda untuk konfirmasi reservasi.</p><form className="reservation-form" onSubmit={handlePrepareReservationReview}>
     <label>Nama lengkap<input name="name" required value={patientForm.name} readOnly={visitType === 'kontrol' && patientIdentityStatus === 'existing'} placeholder="Masukkan nama lengkap" onChange={(event) => handlePatientIdentityChange('name', event.target.value)} /></label>
     <label>NIK<input name="nik" required inputMode="numeric" pattern="[0-9]{16}" maxLength="16" value={patientForm.nik} readOnly={visitType === 'kontrol' && patientIdentityStatus === 'existing'} placeholder="Masukkan 16 digit NIK" onChange={(event) => handlePatientIdentityChange('nik', event.target.value)} /></label>
     {visitType !== 'kontrol' && <div className="patient-identification"><button type="button" className="review-secondary" onClick={handlePatientIdentify} disabled={patientIdentityLoading || !patientForm.name.trim() || !/^\d{16}$/.test(patientForm.nik.trim())}>{patientIdentityLoading ? 'Memeriksa...' : 'Identifikasi Pasien'}</button>{patientIdentityMessage && <p className={`patient-identification-message ${patientIdentityStatus === 'mismatch' ? 'is-error' : ''}`} role={patientIdentityStatus === 'mismatch' ? 'alert' : 'status'}>{patientIdentityMessage}</p>}</div>}
@@ -988,25 +1302,25 @@ function App() {
     <label>Jenis kunjungan<input value={visitType === 'kontrol' ? 'Kontrol' : 'Pasien baru'} readOnly /></label>
     <label>Keluhan / Catatan<textarea name="notes" required rows="4" value={patientForm.notes} placeholder="Ceritakan keluhan atau catatan tambahan" onChange={(event) => handlePatientIdentityChange('notes', event.target.value)} /></label>
     {reservationError && <p className="form-error" role="alert">{reservationError}</p>}
-    <button className="button button-dark continue-button" type="submit">Tinjau Reservasi <span>→</span></button>
+    <button className="button button-dark continue-button" type="submit">Tinjau Reservasi <span>?</span></button>
     </form></section>{identityMismatchOpen && <IdentityMismatchDialog onClose={() => setIdentityMismatchOpen(false)} />}</main>
-  if (page === 'review') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={() => setPage('form')} aria-label="Kembali ke data pasien">←</button><span>Periksa Reservasi</span><span className="step-count">05 / 05</span></header><section className="service-page-content"><div className="eyebrow"><span /> RINGKASAN RESERVASI</div><h1>Periksa kembali<br /><em>pilihan Anda.</em></h1><p className="service-page-intro">Pastikan informasi berikut sudah benar sebelum reservasi dikirim.</p><section className="confirmation-card" aria-label="Ringkasan reservasi"><dl><div><dt>Tindakan</dt><dd>{selectedService?.name || '—'}</dd></div><div><dt>Jenis kunjungan</dt><dd>{visitType === 'kontrol' ? 'Kontrol' : 'Pasien baru'}</dd></div><div><dt>Dokter</dt><dd>{selectedDoctor?.name || '—'}</dd></div><div><dt>Tanggal</dt><dd>{visitDate ? formatClinicDate(visitDate) : '—'}</dd></div><div><dt>Shift</dt><dd>{selectedSchedule?.shift ? `${selectedSchedule.shift[0].toUpperCase()}${selectedSchedule.shift.slice(1)}` : '—'}</dd></div><div><dt>Jam</dt><dd>{selectedSchedule ? `${selectedSchedule.startTime}–${selectedSchedule.endTime}` : '—'}</dd></div></dl></section><section className="confirmation-card" aria-label="Data pasien yang digunakan"><div className="queue-number-label">DATA PASIEN</div><dl><div><dt>Nama</dt><dd>{reservationDraft?.name || '—'}</dd></div><div><dt>NIK</dt><dd>{reservationDraft?.nik || '—'}</dd></div><div><dt>Telepon</dt><dd>{reservationDraft?.phone || '—'}</dd></div><div><dt>Alamat</dt><dd>{reservationDraft?.address || '—'}</dd></div><div><dt>Email</dt><dd>{reservationDraft?.email || '—'}</dd></div><div><dt>Keluhan / Catatan</dt><dd>{reservationDraft?.notes || '—'}</dd></div></dl></section>{reservationError && <p className="form-error" role="alert">{reservationError}</p>}<div className="review-actions"><button className="button button-dark" onClick={handleReservationSubmit} disabled={reservationSubmitting}>{reservationSubmitting ? 'Mengirim...' : 'Kirim Reservasi'} <span>→</span></button><button className="review-secondary" onClick={() => setPage('form')} disabled={reservationSubmitting}>Ubah data pasien</button><button className="review-secondary" onClick={() => setPage('schedule')} disabled={reservationSubmitting}>Ubah jadwal</button></div></section></main>
-  if (page === 'success') return <main className="service-page success-page"><div className="success-check">?</div><h1>Reservasi<br /><em>berhasil!</em></h1><p>Reservasi Anda sudah tercatat.</p>{reservationConfirmation && <section className="confirmation-card" aria-label="Ringkasan konfirmasi"><div className="queue-number-label">NOMOR ANTREAN</div><strong className="queue-number">A{String(reservationConfirmation.queue.queueNumber).padStart(3, '0')}</strong><dl><div><dt>Kode reservasi</dt><dd>{reservationConfirmation.id}</dd></div><div><dt>Layanan</dt><dd>{reservationConfirmation.serviceName || selectedService?.name || '?'}</dd></div><div><dt>Dokter</dt><dd>{selectedDoctor?.name || '?'}</dd></div><div><dt>Tanggal</dt><dd>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'long' }).format(new Date(`${reservationConfirmation.queue.date}T00:00:00`))}</dd></div><div><dt>Shift</dt><dd>{reservationConfirmation.queue.shift}</dd></div><div><dt>Jam</dt><dd>{reservationConfirmation.queue.startTime}{reservationConfirmation.queue.endTime ? `?${reservationConfirmation.queue.endTime}` : ''}</dd></div></dl></section>}<p>Terima kasih. Tim kami akan segera menghubungi Anda.</p><button className="button button-dark" onClick={()=>setPage('home')}>Kembali ke Beranda <span>→</span></button></main>
+  if (page === 'review') return <main className="service-page"><header className="service-page-header"><button className="back-button" onClick={() => setPage('form')} aria-label="Kembali ke data pasien">?</button><span>Periksa Reservasi</span><span className="step-count">05 / 05</span></header><section className="service-page-content"><div className="eyebrow"><span /> RINGKASAN RESERVASI</div><h1>Periksa kembali<br /><em>pilihan Anda.</em></h1><p className="service-page-intro">Pastikan informasi berikut sudah benar sebelum reservasi dikirim.</p><section className="confirmation-card" aria-label="Ringkasan reservasi"><dl><div><dt>Tindakan</dt><dd>{selectedService?.name || '�'}</dd></div><div><dt>Jenis kunjungan</dt><dd>{visitType === 'kontrol' ? 'Kontrol' : 'Pasien baru'}</dd></div><div><dt>Dokter</dt><dd>{selectedDoctor?.name || '�'}</dd></div><div><dt>Tanggal</dt><dd>{visitDate ? formatClinicDate(visitDate) : '�'}</dd></div><div><dt>Shift</dt><dd>{selectedSchedule?.shift ? `${selectedSchedule.shift[0].toUpperCase()}${selectedSchedule.shift.slice(1)}` : '�'}</dd></div><div><dt>Jam</dt><dd>{selectedSchedule ? `${selectedSchedule.startTime}�${selectedSchedule.endTime}` : '�'}</dd></div></dl></section><section className="confirmation-card" aria-label="Data pasien yang digunakan"><div className="queue-number-label">DATA PASIEN</div><dl><div><dt>Nama</dt><dd>{reservationDraft?.name || '�'}</dd></div><div><dt>NIK</dt><dd>{reservationDraft?.nik || '�'}</dd></div><div><dt>Telepon</dt><dd>{reservationDraft?.phone || '�'}</dd></div><div><dt>Alamat</dt><dd>{reservationDraft?.address || '�'}</dd></div><div><dt>Email</dt><dd>{reservationDraft?.email || '�'}</dd></div><div><dt>Keluhan / Catatan</dt><dd>{reservationDraft?.notes || '�'}</dd></div></dl></section>{reservationError && <p className="form-error" role="alert">{reservationError}</p>}<div className="review-actions"><button className="button button-dark" onClick={handleReservationSubmit} disabled={reservationSubmitting}>{reservationSubmitting ? 'Mengirim...' : 'Kirim Reservasi'} <span>?</span></button><button className="review-secondary" onClick={() => setPage('form')} disabled={reservationSubmitting}>Ubah data pasien</button><button className="review-secondary" onClick={() => setPage('schedule')} disabled={reservationSubmitting}>Ubah jadwal</button></div></section></main>
+  if (page === 'success') return <main className="service-page success-page"><div className="success-check">?</div><h1>Reservasi<br /><em>berhasil!</em></h1><p>Reservasi Anda sudah tercatat.</p>{reservationConfirmation && <section className="confirmation-card" aria-label="Ringkasan konfirmasi"><div className="queue-number-label">NOMOR ANTREAN</div><strong className="queue-number">A{String(reservationConfirmation.queue.queueNumber).padStart(3, '0')}</strong><dl><div><dt>Kode reservasi</dt><dd>{reservationConfirmation.id}</dd></div><div><dt>Layanan</dt><dd>{reservationConfirmation.serviceName || selectedService?.name || '?'}</dd></div><div><dt>Dokter</dt><dd>{selectedDoctor?.name || '?'}</dd></div><div><dt>Tanggal</dt><dd>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'long' }).format(new Date(`${reservationConfirmation.queue.date}T00:00:00`))}</dd></div><div><dt>Shift</dt><dd>{reservationConfirmation.queue.shift}</dd></div><div><dt>Jam</dt><dd>{reservationConfirmation.queue.startTime}{reservationConfirmation.queue.endTime ? `?${reservationConfirmation.queue.endTime}` : ''}</dd></div></dl></section>}<p>Terima kasih. Tim kami akan segera menghubungi Anda.</p><button className="button button-dark" onClick={()=>setPage('home')}>Kembali ke Beranda <span>?</span></button></main>
   return (
     <div className="app">
       <header className="header">
         <a className="brand" href="#home" aria-label="MBA Dentalcare, beranda">
-          <span className="brand-mark">✦</span>
+          <span className="brand-mark">?</span>
           <span><strong>MBA</strong><small>DENTALCARE</small></span>
         </a>
-        <button className="menu-toggle" aria-label="Buka menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>☰</button>
+        <button className="menu-toggle" aria-label="Buka menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>?</button>
         <nav className={menuOpen ? 'nav nav-open' : 'nav'}>
           <a href="#home" onClick={() => setMenuOpen(false)}>Beranda</a>
           <a href="#layanan" onClick={() => setMenuOpen(false)}>Layanan</a>
           <a href="#tentang" onClick={() => setMenuOpen(false)}>Tentang Kami</a>
           <a href="#antrean-terdaftar" onClick={(event) => { event.preventDefault(); setMenuOpen(false); setPage('registeredQueues') }}>Antrean Terdaftar</a>
           <a href="#kontak" onClick={() => setMenuOpen(false)}>Kontak</a>
-          <a className="nav-cta" href="#reservasi" onClick={(event) => { event.preventDefault(); setPage("services"); setMenuOpen(false) }}>Buat Reservasi <span>↗</span></a>
+          <a className="nav-cta" href="#reservasi" onClick={(event) => { event.preventDefault(); setPage("services"); setMenuOpen(false) }}>Buat Reservasi <ArrowRight size={16} /></a>
         </nav>
       </header>
 
@@ -1017,23 +1331,37 @@ function App() {
             <h1>Senyum lebih sehat,<br /><em>dimulai dari sini.</em></h1>
             <p className="hero-copy">Perawatan gigi yang nyaman dan penuh perhatian untuk Anda dan keluarga. Temukan dokter yang tepat dan atur kunjungan dengan mudah.</p>
             <div className="hero-actions">
-              <a className="button button-dark" href="#reservasi" onClick={(event) => { event.preventDefault(); setPage("services") }}>Reservasi Sekarang <span>→</span></a>
-              <a className="text-link" href="#layanan">Lihat layanan <span>↓</span></a>
+              <a className="button button-dark" href="#reservasi" onClick={(event) => { event.preventDefault(); setPage("services") }}>Reservasi Sekarang <ArrowRight size={16} /></a>
+              <a className="text-link" href="#layanan">Lihat layanan <ArrowRight size={16} /></a>
             </div>
-            <div className="social-proof"><div className="avatars"><span>👩🏻</span><span>👨🏽</span><span>👩🏾</span></div><p><strong>Perawatan ramah untuk semua</strong><br />Senyum sehat, hati tenang.</p></div>
+            <div className="social-proof"><div className="avatars">
+  <span><UserRound size={16} /></span>
+  <span><UserRound size={16} /></span>
+  <span><UserRound size={16} /></span>
+</div><p><strong>Perawatan ramah untuk semua</strong><br />Senyum sehat, hati tenang.</p></div>
           </div>
           <div className="hero-art" aria-label="Ilustrasi senyum sehat" role="img">
             <div className="sun-disc" />
-            <div className="sparkle sparkle-one">✳</div><div className="sparkle sparkle-two">✦</div><div className="sparkle sparkle-three">✧</div>
+            <div className="sparkle sparkle-one"><Sparkles size={30} /></div>
+<div className="sparkle sparkle-two"><Sparkles size={23} /></div>
+<div className="sparkle sparkle-three"><Sparkles size={26} /></div>
             <div className="tooth"><span className="tooth-eye eye-left"/><span className="tooth-eye eye-right"/><span className="tooth-cheek cheek-left"/><span className="tooth-cheek cheek-right"/><span className="tooth-smile"/></div>
-            <div className="art-caption"><span className="caption-icon">✦</span><span><strong>Senyum sehat,</strong><br/>percaya diri setiap hari</span></div>
+            <div className="art-caption"><span className="caption-icon"><Smile size={18} /></span><span><strong>Senyum sehat,</strong><br/>percaya diri setiap hari</span></div>
             <div className="art-stamp">CARE<br/><b>WITH</b><br/>A SMILE</div>
           </div>
         </section>
 
         <section className="services section-wrap" id="layanan">
-          <div className="section-heading"><div><div className="eyebrow"><span /> PERAWATAN UNTUK ANDA</div><h2>Layanan yang bikin<br/><em>senyum nyaman.</em></h2></div><a className="all-services" href="#reservasi">Jelajahi semua layanan <span>↗</span></a></div>
-          <div className="service-list">{serviceListStatus}{!servicesLoading && !servicesError && services.map((service, index) => <a className="service-card" href="#reservasi" onClick={(event) => { event.preventDefault(); setSelectedService(service); setPage('services') }} key={service.id}><div className="service-top"><span className="service-icon">{serviceIcons[index % serviceIcons.length]}</span><span className="service-number">0{index + 1}</span></div><h3>{service.name}</h3><p>{service.description}</p><span className="service-arrow">↗</span></a>)}</div>
+          <div className="section-heading"><div><div className="eyebrow"><span /> PERAWATAN UNTUK ANDA</div><h2>Layanan yang bikin<br/><em>senyum nyaman.</em></h2></div><a className="all-services" href="#reservasi">Jelajahi semua layanan
+<span><ArrowRight size={16} strokeWidth={1.8} /></span></a></div>
+          <div className="service-list">{serviceListStatus}{!servicesLoading && !servicesError && services.map((service, index) => <a className="service-card" href="#reservasi" onClick={(event) => { event.preventDefault(); setSelectedService(service); setPage('services') }} key={service.id}><div className="service-top"><span className="service-icon">
+  {(() => {
+    const Icon = serviceIcons[index % serviceIcons.length]
+    return <Icon size={28} strokeWidth={1.7} />
+  })()}
+</span><span className="service-number">0{index + 1}</span></div><h3>{service.name}</h3><p>{service.description}</p><span className="service-arrow">
+  <ArrowUpRight size={18} strokeWidth={1.8} />
+</span></a>)}</div>
         </section>
 
         <section className="about" id="tentang">
@@ -1048,11 +1376,15 @@ function App() {
               <text x="180" y="273" textAnchor="middle" fill="#30291f" fontFamily="Georgia,serif" fontSize="20" letterSpacing="1.5">DENTAL CARE</text>
             </svg>
           </div>
-          <div className="about-copy"><div className="eyebrow"><span /> TENTANG KAMI</div><h2>Merawat senyum<br /><em>sepenuh hati.</em></h2><p>M. Budi A. Dental Care hadir untuk memberikan perawatan gigi yang nyaman dan penuh perhatian bagi setiap anggota keluarga.</p><a href="#layanan" className="all-services">Kenali layanan kami <span>↗</span></a></div>
+          <div className="about-copy"><div className="eyebrow"><span /> TENTANG KAMI</div><h2>Merawat senyum<br /><em>sepenuh hati.</em></h2><p>M. Budi A. Dental Care hadir untuk memberikan perawatan gigi yang nyaman dan penuh perhatian bagi setiap anggota keluarga.</p><a href="#layanan" className="all-services">
+  Kenali layanan kami <span><ArrowRight size={16} /></span>
+</a></div>
         </section>
-        <section className="booking" id="reservasi"><div className="booking-copy"><div className="eyebrow"><span /> MULAI PERJALANAN SENYUM SEHAT</div><h2>Waktunya merawat<br/>senyum <em>Anda.</em></h2><p>Pilih layanan dan jadwal yang cocok. Tim kami siap menyambut Anda.</p></div><a className="button button-light" href="#reservasi" onClick={(event) => { event.preventDefault(); setPage("services") }}>Atur Reservasi <span>→</span></a></section>
+        <section className="booking" id="reservasi"><div className="booking-copy"><div className="eyebrow"><span /> MULAI PERJALANAN SENYUM SEHAT</div><h2>Waktunya merawat<br/>senyum <em>Anda.</em></h2><p>Pilih layanan dan jadwal yang cocok. Tim kami siap menyambut Anda.</p></div><a className="button button-light" href="#reservasi" onClick={(event) => { event.preventDefault(); setPage("services") }}>Atur Reservasi <ArrowRight size={16} /></a></section>
       </main>
-      <footer id="kontak"><a className="brand" href="#home"><span className="brand-mark">✦</span><span><strong>MBA</strong><small>DENTALCARE</small></span></a><p>Merawat senyum, sepenuh hati.</p><span>© 2026 MBA Dentalcare</span><a className="frontline-footer-link" href="#frontline-login" onClick={(event) => { event.preventDefault(); openFrontlinePage() }}>Area Frontline</a></footer>
+      <footer id="kontak"><a className="brand" href="#home"><span className="brand-mark">
+  <Smile size={21} strokeWidth={1.8} />
+</span><span><strong>MBA</strong><small>DENTALCARE</small></span></a><p>Merawat senyum, sepenuh hati.</p><span>© 2026 MBA Dentalcare</span><a className="frontline-footer-link" href="#frontline-login" onClick={(event) => { event.preventDefault(); openFrontlinePage() }}>Area Frontline</a></footer>
     </div>
   )
 }

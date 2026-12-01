@@ -40,6 +40,8 @@ npm run db:status
 npm run db:migrate
 ```
 
-`db:status` membaca tabel migration dan melaporkan migration yang sudah diterapkan atau masih pending. `db:migrate` membuat skema inti dan mengisi cabang Gunung Anyar, dokter demo, layanan, serta relasi dokter-layanan secara idempotent. Perintah ini tidak mengisi pasien, reservasi, atau antrean. `db:rollback` menjalankan operasi down migration terakhir yang menghapus tabel inti beserta datanya; gunakan hanya jika memang ingin menghapus skema tersebut.
+`db:status` membaca tabel migration dan melaporkan migration yang sudah diterapkan atau masih pending. `db:migrate` menjalankan migration menurut awalan numerik nama file: skema inti, status antrean `late`, lalu roster mingguan resmi. Seed inti menambahkan master data demo, sedangkan roster menambahkan 12 dokter dan 28 penugasan mingguan (14 kombinasi hari/shift). Tidak ada tanggal efektif pada pola mingguan, dan migration tidak mengisi pasien, reservasi, atau antrean.
+
+`db:rollback` **jangan digunakan sebagai prosedur pemulihan rutin**. Rollback roster sengaja ditolak karena migration mengubah dokter dan menonaktifkan jadwal demo; gunakan backup terverifikasi atau migration korektif khusus. Rollback status `late` ditolak bila masih ada record dengan status tersebut agar status tidak diam-diam berubah menjadi `waiting`. Rollback skema inti memiliki guard yang menolak jika ada pasien, reservasi, antrean, atau jadwal non-demo. Walaupun guard lolos, rollback inti tetap menghapus tabel beserta seed dan bukan cara memulihkan kondisi sebelumnya.
 
 Tahap ini hanya menyiapkan penyimpanan database. Repository aplikasi tetap menggunakan data in-memory sampai tahap integrasi berikutnya.

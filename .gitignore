@@ -25,3 +25,12 @@ dist-ssr
 
 # Local backend credentials
 backend/.env
+
+# Local database credentials and certificates
+/backend/.env.reader-test
+/backend/certs/
+
+# Temporary and backup files
+*.backup
+*-old-source.txt
+backend/check-*.js

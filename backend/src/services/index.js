@@ -1,4 +1,4 @@
-﻿const { resourceRepositories } = require('../repositories');
+const { resourceRepositories } = require('../repositories');
 const createDoctorService = require('./doctorService');
 const createScheduleService = require('./scheduleService');
 const createPatientService = require('./patientService');
@@ -12,7 +12,7 @@ const resourceServices = Object.fromEntries(
     name === 'doctors'
       ? createDoctorService(repository)
       : name === 'schedules'
-        ? createScheduleService(repository, resourceRepositories.doctors)
+        ? createScheduleService(repository, resourceRepositories.doctors, resourceRepositories.weeklyAssignments)
         : name === 'patients'
           ? createPatientService(repository, {
             reservations: resourceRepositories.reservations,
@@ -34,6 +34,7 @@ const resourceServices = Object.fromEntries(
                 schedules: resourceRepositories.schedules,
                 doctors: resourceRepositories.doctors,
                 patients: resourceRepositories.patients,
+                services: resourceRepositories.services,
               })
               : createResourceService(repository),
   ]),

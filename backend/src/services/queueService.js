@@ -1,12 +1,6 @@
-﻿const QUEUE_STATUSES = new Set(['waiting', 'called', 'in_progress', 'completed', 'cancelled']);
-const STATUS_TRANSITIONS = {
-  waiting: new Set(['present', 'called', 'cancelled']),
-  present: new Set(['called', 'cancelled']),
-  called: new Set(['in_progress', 'cancelled']),
-  in_progress: new Set(['completed']),
-  completed: new Set(),
-  cancelled: new Set(),
-};
+const STATUS_TRANSITIONS = require('./statusTransitions');
+
+const QUEUE_STATUSES = new Set(['waiting', 'called', 'in_progress', 'completed', 'cancelled', 'late']);
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 QUEUE_STATUSES.add('present');
 
@@ -75,12 +69,14 @@ function validateCurrentFilters(filters) {
   validateDate(filters.date);
 }
 
-function createQueueService({ queues, reservations, schedules, doctors, patients }) {
+function createQueueService({ queues, reservations, schedules, doctors, patients, services }) {
   return {
-    current(filters = {}) {
-      validateCurrentFilters(filters);
-      const doctorId = filters.doctorId.trim();
-      if (!doctors.findById(doctorId)) throw createError('Dokter tidak ditemukan.', 404);
+    async current(filters = {}) {
+  validateCurrentFilters(filters);
+  const doctorId = filters.doctorId.trim();
+  if (!await doctors.findById(doctorId)) {
+    throw createError('Dokter tidak ditemukan.', 404);
+  }
       return queues.findAll()
         .filter((queue) => (
           queue.doctorId === doctorId
@@ -91,13 +87,16 @@ function createQueueService({ queues, reservations, schedules, doctors, patients
         .filter((queueNumber) => typeof queueNumber === 'string' || Number.isFinite(queueNumber))
         .sort((a, b) => Number(a) - Number(b));
     },
-    listRegistered() {
+    async listRegistered() {
       const firstDate = clinicToday();
       const lastDate = addCalendarDays(firstDate, 6);
       const activeSchedules = schedules.findAll().filter((schedule) => (
         schedule.isActive && schedule.date >= firstDate && schedule.date <= lastDate
       ));
-      const doctorsById = new Map(doctors.findAll().map((doctor) => [doctor.id, doctor]));
+      const doctorRecords = await doctors.findAll();
+const doctorsById = new Map(
+  doctorRecords.map((doctor) => [doctor.id, doctor])
+);
       const groups = new Map();
       activeSchedules.forEach((schedule) => {
         const doctor = doctorsById.get(schedule.doctorId);
@@ -122,8 +121,15 @@ function createQueueService({ queues, reservations, schedules, doctors, patients
       });
       return [...groups.values()].sort((a, b) => a.date.localeCompare(b.date) || a.doctorName.localeCompare(b.doctorName, 'id'));
     },
-    list(filters = {}) {
+    async list(filters = {}) {
       validateFilters(filters);
+      const serviceRecords = services
+  ? await services.findAll()
+  : [];
+
+const servicesById = new Map(
+  serviceRecords.map((service) => [service.id, service])
+);
       return queues.findAll()
         .filter((queue) => (
           (filters.doctorId === undefined || queue.doctorId === filters.doctorId)
@@ -136,11 +142,13 @@ function createQueueService({ queues, reservations, schedules, doctors, patients
           const patient = reservation && patients?.findById(reservation.patientId);
           return {
             queueId: queue.id,
+            reservationId: queue.reservationId,
             queueNumber: queue.queueNumber,
             doctorId: queue.doctorId,
             date: queue.date,
             shift: queue.shift,
             patientName: patient?.name || null,
+            serviceName: servicesById.get(reservation?.serviceId)?.name || null,
             status: queue.status,
           };
         });
@@ -191,7 +199,7 @@ function createQueueService({ queues, reservations, schedules, doctors, patients
 
       const queue = queues.findById(id);
       if (!queue) throw createError('Data tidak ditemukan.', 404);
-      if (!STATUS_TRANSITIONS[queue.status].has(nextStatus)) {
+      if (!STATUS_TRANSITIONS[queue.status]?.includes(nextStatus)) {
         throw createError(`Transisi status ${queue.status} ke ${nextStatus} tidak diizinkan.`, 400);
       }
 

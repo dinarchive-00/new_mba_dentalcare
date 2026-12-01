@@ -57,7 +57,7 @@ function createPatientService(repository, { reservations, doctors } = {}) {
         error.status = 404;
         throw error;
       }
-      const doctor = doctors.findById(previous.doctorId);
+      const doctor = await doctors.findById(previous.doctorId);
       if (!doctor) {
         const error = new Error('Dokter dari kunjungan sebelumnya tidak ditemukan.');
         error.status = 404;

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const test = require('node:test');
 const app = require('../src/app');
+const { resourceRepositories } = require('../src/repositories');
 
 test('patient identification, duplicate prevention, and reservation reuse', async () => {
   const server = app.listen(0);
@@ -79,15 +80,18 @@ test('patient identification, duplicate prevention, and reservation reuse', asyn
     assert.equal(duplicate.status, 409);
     assert.match(duplicate.body.error, /NIK sudah terdaftar/i);
 
-    const schedulesResponse = await fetch(`${baseUrl}/api/schedules?doctorId=doctor-demo-001`);
-    const schedulesBody = await schedulesResponse.json();
-    const schedule = schedulesBody.data.find((item) => item.isActive && item.bookedCount < item.capacity);
-    assert.ok(schedule, 'Expected an available demonstration schedule');
+    const doctorId = 'doctor-ga-anisa';
+    const schedules = ['pagi', 'siang'].map((shift, index) => resourceRepositories.schedules.create({
+      doctorId, date: '2030-01-10', shift,
+      startTime: shift === 'pagi' ? '08:00' : '14:00', endTime: shift === 'pagi' ? '13:00' : '19:00',
+      capacity: 4, bookedCount: 0, isActive: true,
+    }));
+    const schedule = schedules[0];
 
     const existingReservation = await post('/api/reservations', {
       patientId: existing.body.data.patient.id,
       serviceId: 'service-001',
-      doctorId: 'doctor-demo-001',
+      doctorId,
       scheduleId: schedule.id,
       visitType: 'baru',
     });
@@ -95,14 +99,11 @@ test('patient identification, duplicate prevention, and reservation reuse', asyn
     assert.equal(existingReservation.body.data.patientId, existing.body.data.patient.id);
     assert.ok(existingReservation.body.data.queue.queueNumber);
 
-    const newPatientSchedule = schedulesBody.data.find((item) => (
-      item.id !== schedule.id && item.isActive && item.bookedCount < item.capacity
-    ));
-    assert.ok(newPatientSchedule, 'Expected another available demonstration schedule');
+    const newPatientSchedule = schedules[1];
     const newPatientReservation = await post('/api/reservations', {
       patientId: createdPatientId,
       serviceId: 'service-001',
-      doctorId: 'doctor-demo-001',
+      doctorId,
       scheduleId: newPatientSchedule.id,
       visitType: 'baru',
     });
@@ -117,7 +118,7 @@ test('patient identification, duplicate prevention, and reservation reuse', asyn
     assert.equal(controlLookup.status, 200);
     assert.equal(controlLookup.body.data.patientId, existing.body.data.patient.id);
     assert.equal(controlLookup.body.data.patientPhone, existing.body.data.patient.phone);
-    assert.equal(controlLookup.body.data.doctor.id, 'doctor-demo-001');
+    assert.equal(controlLookup.body.data.doctor.id, doctorId);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
